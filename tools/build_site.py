@@ -751,6 +751,30 @@ def update_content_lastmod(snapshot):
     (OUTPUT/'content-manifest.json').write_text(json.dumps(current,ensure_ascii=False,indent=2),encoding='utf-8')
 
 
+def load_department_stats():
+    if os.environ.get("OFFLINE_BUILD"):
+        return {}
+    stats = {}
+    def fetch(url):
+        try:
+            with urlopen(url, timeout=6) as response:
+                value = json.load(response)
+            return value if isinstance(value, dict) and value.get("schemaVersion") == 1 else {}
+        except Exception:
+            return {}
+    archive = fetch("https://portfolio.k-bigdata.kr/data/archive-summary.json")
+    keys = ("totalVideos", "graduateVideos", "practiceVideos")
+    if all(type(archive.get(k)) is int and archive[k] >= 0 for k in keys) and archive["totalVideos"] == archive["graduateVideos"] + archive["practiceVideos"]:
+        stats.update({k: archive[k] for k in keys})
+    exhibition = fetch("https://contest.k-bigdata.kr/data/exhibition-summary.json")
+    if exhibition.get("year") == 2026 and type(exhibition.get("totalProjects")) is int and exhibition["totalProjects"] >= 0:
+        stats["totalProjects"] = exhibition["totalProjects"]
+    return stats
+
+def apply_department_stats(page, stats):
+    return re.sub(r'(<span data-department-stat="(totalVideos|graduateVideos|practiceVideos|totalProjects)">)(\d+)(</span>)',
+                  lambda m: m[1] + str(stats.get(m[2], int(m[3]))) + m[4], page)
+
 def main() -> None:
     data = load_admissions()
     state = state_at()
@@ -773,6 +797,7 @@ def main() -> None:
     target=OUTPUT/'admission/2027/index.html';target.parent.mkdir(parents=True,exist_ok=True);target.write_text(admission_page,encoding='utf-8')
     snapshot=load_snapshot()
     inject_employment(OUTPUT,snapshot)
+    department_stats = load_department_stats()
     for page in OUTPUT.rglob('*.html'):
         if page.name.startswith(('google','naver')):continue
         relative=page.relative_to(OUTPUT).as_posix()
@@ -780,7 +805,7 @@ def main() -> None:
             continue  # Preserve the self-contained 3D app without standard-site HTML rewriting.
         content=page.read_text(encoding='utf-8')
         if relative=='index.html':content=reorder_home(content)
-        built = enhance_page(content,relative,state,data)
+        built = apply_department_stats(enhance_page(content,relative,state,data), department_stats)
         if relative == 'activities/index.html':
             built = sort_activity_archive(built)
         if relative.startswith('activities/'):

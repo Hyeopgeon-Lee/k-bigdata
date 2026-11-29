@@ -44,6 +44,7 @@
     <link rel="stylesheet" href="styles.css" />
     <script defer src="script.js"></script>
     <script defer src="campus-film.js"></script>
+    <script defer src="/department-stats.js?v=20261129"></script>
     <script defer src="employment-preview.js"></script>
     <script type="application/ld+json">
       {
@@ -161,13 +162,19 @@
         </div>
 
         <div class="container proof-strip" aria-label="학과 핵심 수치">
-          <div><strong>18<sup>개</sup></strong><span>2026 공개 프로젝트</span></div>
-          <div><strong>255<sup>개</sup></strong><span>학생 소프트웨어 시연영상</span></div>
+          <div><strong><span data-department-stat="totalProjects">18</span><sup>개</sup></strong><span>2026 공개 프로젝트</span></div>
+          <div><strong><span data-department-stat="totalVideos">267</span><sup>개</sup></strong><span>학생 소프트웨어 시연영상</span></div>
           <div><strong>30<sup>명</sup></strong><span>집중형 정원</span></div>
           <div><strong>2<sup>년</sup></strong><span>산업학사 학위과정</span></div>
         </div>
       </section>
 
+      <section class="student-preview" aria-labelledby="student-preview-title">
+        <div class="container">
+          <div class="student-preview-head"><div><p class="section-kicker">STUDENT PROJECTS · 2026</p><h2 id="student-preview-title">학생이 직접 만든 소프트웨어</h2></div><a class="student-preview-all" href="https://contest.k-bigdata.kr/2026/#projects">전체 작품 둘러보기 →</a></div>
+          <div class="student-preview-grid"><a class="student-preview-card" href="https://contest.k-bigdata.kr/2026/projects/maum/"><img src="https://i.ytimg.com/vi/shpXXmx3gGc/hq2.jpg" width="320" height="180" loading="lazy" alt="MauM 시연영상 미리보기"><span><strong>MauM</strong><span>일기 속 감정을 분석하고 개인의 맥락에 맞는 대화를 제공하는 감정 기록 플랫폼</span></span></a><a class="student-preview-card" href="https://contest.k-bigdata.kr/2026/projects/smart-log-sync/"><img src="https://i.ytimg.com/vi/nZcWGA2R8uw/hq3.jpg" width="320" height="180" loading="lazy" alt="Smart Log Sync 시연영상 미리보기"><span><strong>Smart Log Sync</strong><span>메모에서 업무일지, 일정에서 보고서까지. AI로 연결하는 업무 기록</span></span></a><a class="student-preview-card" href="https://contest.k-bigdata.kr/2026/projects/artlens-ai/"><img src="https://i.ytimg.com/vi/3D8PdVOwZRY/hq2.jpg" width="320" height="180" loading="lazy" alt="ArtLensAI 시연영상 미리보기"><span><strong>ArtLensAI</strong><span>이미지 임베딩으로 화풍을 분석하고 유사한 스타일의 작가를 탐색하는 플랫폼</span></span></a></div>
+        </div>
+      </section>
       <section class="section campus-film-section" id="campus-film" aria-labelledby="campus-film-title">
         <div class="container">
           <div class="campus-film-head">
@@ -261,8 +268,8 @@
             <p>한국폴리텍대학 서울강서캠퍼스 빅데이터소프트웨어공학과의 최신 프로젝트와 역대 졸업작품·프로젝트실습을 만나보세요.</p>
           </div>
           <div class="project-paths">
-            <article class="project-path"><span>2026 PROJECT EXHIBITION</span><h3>2026 프로젝트작품전시회</h3><p>공개 프로젝트 18개. AI·데이터·웹·클라우드를 연결해 학생들이 직접 기획하고 개발한 서비스를 작품별 설명과 시연영상으로 확인합니다.</p><a href="https://contest.k-bigdata.kr/">2026 작품전시회 보기 ↗</a></article>
-            <article class="project-path"><span>PORTFOLIO ARCHIVE</span><h3>역대 학생 포트폴리오</h3><p>255개 시연영상과 대표 졸업생의 프로젝트 8개. 졸업작품과 프로젝트실습부터 문제 정의·담당 역할·구현 과정까지 살펴봅니다.</p><a href="https://portfolio.k-bigdata.kr/">역대 포트폴리오 보기 ↗</a></article>
+            <article class="project-path"><span>2026 PROJECT EXHIBITION</span><h3>2026 프로젝트작품전시회</h3><p>공개 프로젝트 <span data-department-stat="totalProjects">18</span>개. AI·데이터·웹·클라우드를 연결해 학생들이 직접 기획하고 개발한 서비스를 작품별 설명과 시연영상으로 확인합니다.</p><a href="https://contest.k-bigdata.kr/2026/#projects">2026 작품전시회 보기 ↗</a></article>
+            <article class="project-path"><span>PORTFOLIO ARCHIVE</span><h3>역대 학생 포트폴리오</h3><p><span data-department-stat="totalVideos">267</span>개 시연영상과 대표 졸업생의 프로젝트 8개. 졸업작품과 프로젝트실습부터 문제 정의·담당 역할·구현 과정까지 살펴봅니다.</p><a href="https://portfolio.k-bigdata.kr/">역대 포트폴리오 보기 ↗</a></article>
           </div>
           <a class="stories-more" href="/projects/">학생 프로젝트와 교육 과정 자세히 보기 →</a>
         </div>

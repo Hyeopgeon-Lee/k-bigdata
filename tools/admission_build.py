@@ -60,7 +60,8 @@ def nav():
     # One consistent, task-based navigation across the homepage and all subpages.
     return ('<nav class="main-nav" id="main-navigation" aria-label="주요 메뉴">'
         '<a href="/#major">학과소개</a><a href="/#roadmap">교육과정</a>'
-        '<a href="/#outcomes">학생성과</a><a href="/employment/">취업·진로</a>'
+        '<a href="/#outcomes">학생성과</a><a href="https://portfolio.k-bigdata.kr/">포트폴리오</a>'
+        '<a href="https://contest.k-bigdata.kr/2026/#projects">작품전시회</a><a href="/employment/">취업·진로</a>'
         '<a href="/activities/">학과소식</a><a href="/tour/">3D 학과 투어</a>'
         '<a class="nav-cta" href="/admission/2027/">입학안내 →</a></nav>')
 
@@ -85,6 +86,8 @@ def enhance_page(page, relative, state, data):
     page = re.sub(r'<link[^>]*https://cdn\.jsdelivr\.net/gh/orioncactus/pretendard/[^>]*>\s*', '', page, flags=re.I)
     page = re.sub(r'<link[^>]*href="https://cdn\.jsdelivr\.net"[^>]*>\s*', '', page, flags=re.I)
     page = re.sub(r'<nav class="main-nav"[^>]*>.*?</nav>', lambda _:nav(),page,flags=re.S)
+    if 'data-department-stat=' in page and '/department-stats.js' not in page:
+        page = page.replace('</head>', '<script defer src="/department-stats.js?v=20261129"></script>\n</head>')
     if 'site-refresh.css' not in page:
         page = page.replace('</head>', '<link rel="stylesheet" href="/site-refresh.css" />\n</head>')
     image_name = ('og-insights.png' if relative.startswith('insights/') or relative=='post.html' else

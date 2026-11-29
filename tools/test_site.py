@@ -18,6 +18,19 @@ class Page(HTMLParser):
     def handle_starttag(self,tag,attrs):self.tags.append((tag,dict(attrs)))
     def find(self,tag,attr,value):return [a for t,a in self.tags if t==tag and a.get(attr)==value]
 class SiteTests(unittest.TestCase):
+    def test_shared_department_statistics(self):
+        from build_site import apply_department_stats
+        sample = '<span data-department-stat="totalVideos">267</span>'
+        self.assertEqual(apply_department_stats(sample, {}), sample)
+        self.assertIn('268</span>', apply_department_stats(sample, {"totalVideos":268}))
+        for name in ('index.html','projects/index.html','career-portfolio/index.html','admission/2027/index.html'):
+            html=(OUT/name).read_text(encoding='utf-8')
+            self.assertIn('department-stats.js',html)
+            self.assertNotIn('255개 시연영상',html)
+        home=(OUT/'index.html').read_text(encoding='utf-8')
+        self.assertEqual(home.count('class="student-preview-card"'),3)
+        self.assertIn('https://contest.k-bigdata.kr/2026/#projects',home)
+
     @classmethod
     def setUpClass(cls):
         cls.map=ET.parse(OUT/'sitemap.xml');cls.urls=urls_from_sitemap((OUT/'sitemap.xml').read_bytes())
