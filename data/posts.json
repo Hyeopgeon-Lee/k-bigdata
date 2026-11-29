@@ -1,5 +1,206 @@
 [
   {
+    "slug": "2026-11-30-coverage-report-validation",
+    "date": "2026-11-30",
+    "tag": "SOFTWARE TESTING · CI · DATA QUALITY",
+    "title": "테스트가 통과했는데 커버리지가 왜 없을까? 보고서 형식부터 PR 반영까지 검증하기",
+    "excerpt": "GitHub의 Cobertura XML 업로드 검증 변경을 계기로 테스트 실행, 보고서 생성, 업로드, PR 비교를 분리해 이해하고 Python·SQL·Java·AI·클라우드 실습으로 검증합니다.",
+    "source": "GitHub Changelog와 GitHub Docs",
+    "sourceUrl": "https://github.blog/changelog/2026-11-23-code-coverage-uploads-now-flag-invalid-report-formats/",
+    "references": [
+      {
+        "title": "GitHub Changelog — Code coverage uploads now flag invalid report formats",
+        "url": "https://github.blog/changelog/2026-11-23-code-coverage-uploads-now-flag-invalid-report-formats/"
+      },
+      {
+        "title": "GitHub Docs — Setting up code coverage",
+        "url": "https://docs.github.com/en/code-security/how-tos/maintain-quality-code/set-up-code-coverage"
+      },
+      {
+        "title": "GitHub Docs — Code coverage reference",
+        "url": "https://docs.github.com/en/enterprise-cloud%40latest/code-security/reference/code-quality/code-coverage"
+      },
+      {
+        "title": "GitHub Docs — Setting coverage thresholds",
+        "url": "https://docs.github.com/en/code-security/how-tos/maintain-quality-code/restrict-code-coverage"
+      }
+    ],
+    "editorialVersion": 2,
+    "sections": [
+      {
+        "heading": "1. 녹색 테스트 표시가 커버리지 수집 성공을 뜻하지는 않는다",
+        "paragraphs": [
+          "테스트 명령이 정상 종료했는데 pull request 화면에 커버리지 수치가 없을 수 있습니다. 테스트 실행, 측정 보고서 생성, 파일 형식 확인, 서비스 업로드, 기준 브랜치와 비교는 서로 다른 단계입니다. 앞 단계 하나가 성공해도 다음 단계의 입력이 비어 있거나 형식이 맞지 않으면 최종 화면은 비어 있게 됩니다.",
+          "GitHub는 2026년 11월 23일 Code Quality의 `upload-code-coverage` 액션이 업로드 파일을 Cobertura XML인지 확인하도록 바꿨다고 발표했습니다. 이전에는 지원하지 않는 형식이 업로드 단계에서 성공처럼 보였지만 PR에는 커버리지가 나타나지 않을 수 있었습니다. 이제 형식이 맞지 않으면 업로드 단계가 오류를 표시합니다.",
+          "이 변화는 테스트 품질을 자동 보증한다는 뜻이 아닙니다. 실패를 더 일찍 드러내는 입력 계약 검증입니다. 학생 프로젝트에서도 CI의 최종 결과만 읽지 말고 어떤 데이터가 어느 단계에 전달됐는지 관찰하는 습관이 중요합니다."
+        ],
+        "references": [
+          {
+            "title": "GitHub Changelog — Code coverage uploads now flag invalid report formats",
+            "url": "https://github.blog/changelog/2026-11-23-code-coverage-uploads-now-flag-invalid-report-formats/"
+          }
+        ]
+      },
+      {
+        "heading": "2. 커버리지 파이프라인의 데이터 흐름을 그려 보자",
+        "paragraphs": [
+          "테스트 도구는 실행 중 어떤 소스 행을 통과했는지 기록합니다. 보고서 생성기는 이 기록을 파일로 직렬화합니다. 업로드 액션은 파일 경로와 형식을 확인한 뒤 서버로 보냅니다. PR 화면은 업로드된 브랜치 결과를 기본 브랜치의 최신 결과와 비교합니다. 각 단계의 출력은 다음 단계의 입력이므로 경계마다 확인 지점을 둘 수 있습니다.",
+          "GitHub Docs의 수동 설정은 Cobertura XML을 요구합니다. Python에서는 `pytest --cov=. --cov-report=xml`을 예로 들고, Java JaCoCo 결과는 Cobertura 형식으로 변환하는 경로를 안내합니다. JavaScript의 LCOV 등 다른 형식을 그대로 XML 확장자로 이름만 바꿔도 내용이 바뀌지는 않습니다.",
+          "기본 브랜치와 PR 브랜치 모두 보고서가 있어야 비교가 성립합니다. 따라서 CI 트리거와 업로드 조건을 함께 점검합니다. 포크 PR에서 쓰기 권한을 무리하게 부여하는 방식은 피하고 공식 예제의 조건과 저장소 정책을 확인합니다."
+        ],
+        "code": "소스 + 테스트 → 실행 기록 → Cobertura XML\n→ 파일 경로·형식 검증 → 업로드 권한 확인\n→ 브랜치별 최신 보고서 → PR의 행 커버리지 비교"
+      },
+      {
+        "heading": "3. Cobertura XML은 파일 이름이 아닌 데이터 계약이다",
+        "paragraphs": [
+          "보고서 파일이 존재하고 XML로 파싱된다는 사실만으로 올바른 커버리지 보고서는 아닙니다. 언어·파일 경로·행 번호·실행 횟수 등의 구조와 값이 소비자의 기대에 맞아야 합니다. GitHub의 변경은 지원하지 않는 형식을 명확히 실패로 표시하고, 유효한 Cobertura 보고서의 작은 구조 문제에는 더 관대하게 처리하며 사용할 수 없는 행 일부는 건너뛴다고 설명합니다.",
+          "CI에서는 생성 직후 파일 크기가 0이 아닌지, 기대한 루트 요소와 소스 파일이 있는지, 행 번호와 hit 값이 타당한지 검사할 수 있습니다. 이것은 학습용 사전 검사 제안입니다. 서비스의 내부 판정과 완전히 같다고 주장해서는 안 됩니다. 최종 권위는 실제 업로드 단계 결과에 있습니다.",
+          "경로도 중요합니다. 테스트가 임시 디렉터리에 보고서를 쓰는데 업로드 액션이 프로젝트 루트의 오래된 `coverage.xml`을 읽으면 형식은 맞아도 이번 변경과 연결되지 않습니다. 커밋 SHA, 생성 시간, 파일 해시를 남기면 어떤 실행에서 어떤 보고서가 올라갔는지 추적할 수 있습니다."
+        ],
+        "table": {
+          "headers": [
+            "검사 지점",
+            "성공 신호",
+            "놓치기 쉬운 실패",
+            "확인 방법"
+          ],
+          "rows": [
+            [
+              "테스트",
+              "예상 테스트 실행",
+              "일부 테스트가 선택되지 않음",
+              "실행 수와 실패 수"
+            ],
+            [
+              "보고서 생성",
+              "새 XML 파일 존재",
+              "오래된 파일 재사용",
+              "시간·해시·크기"
+            ],
+            [
+              "형식",
+              "Cobertura 구조",
+              "LCOV를 XML로 이름만 변경",
+              "파싱과 업로드 로그"
+            ],
+            [
+              "권한",
+              "업로드 완료",
+              "포크 PR 권한 부족",
+              "이벤트·토큰 정책"
+            ],
+            [
+              "PR 비교",
+              "기준선과 변경분 표시",
+              "기본 브랜치 보고서 없음",
+              "양쪽 브랜치 업로드"
+            ]
+          ]
+        }
+      },
+      {
+        "heading": "4. 수치의 뜻과 한계를 알아야 테스트를 개선할 수 있다",
+        "paragraphs": [
+          "GitHub의 Code Quality 커버리지 화면은 실행된 소스 행의 비율을 보여줍니다. 공식 참조 문서에 따르면 이 기능은 행 커버리지만 사용하며 보고서에 함수·분기·문장 커버리지가 들어 있어도 PR 표시와 임계값에는 쓰지 않습니다. 80%라는 숫자는 ‘결함의 80%를 찾았다’는 뜻이 아닙니다.",
+          "간단한 조건문은 한 번 실행되면 그 행이 포함될 수 있어도 참과 거짓 양쪽 경로가 검증됐다는 뜻은 아닙니다. 테스트의 기대값이 약하면 모든 행이 실행돼도 잘못된 결과를 놓칠 수 있습니다. 커버리지 수치와 경계값·예외·권한 검사 테스트를 함께 검토합니다.",
+          "PR에서 기본 브랜치 44%, 변경 브랜치 65%라면 변화는 21퍼센트포인트입니다. 21% 증가라고 말하면 기준을 잘못 전달할 수 있습니다. 파일별 감소도 해당 파일의 테스트와 소스 변경을 함께 읽어 해석해야 합니다."
+        ],
+        "references": [
+          {
+            "title": "GitHub Docs — Code coverage reference",
+            "url": "https://docs.github.com/en/enterprise-cloud%40latest/code-security/reference/code-quality/code-coverage"
+          }
+        ]
+      },
+      {
+        "heading": "5. Python과 Java 실습으로 언어별 보고서 차이를 확인한다",
+        "paragraphs": [
+          "첫 실습은 Python 함수에 정상 입력과 경계 입력 테스트를 작성합니다. `pytest-cov`로 Cobertura XML을 만들고 일부 테스트를 제거했을 때 행 커버리지와 실제 오류 탐지 능력이 어떻게 달라지는지 비교합니다. 테스트가 성공해도 누락된 분기를 찾을 수 있다는 점을 결과 표에 적습니다.",
+          "Java에서는 JUnit과 JaCoCo로 테스트를 실행하고 공식 안내의 변환 경로를 따라 Cobertura XML을 준비합니다. JaCoCo 고유 XML 파일을 Cobertura라고 가정하지 않습니다. 두 언어의 보고서를 합칠 때는 소스 경로가 겹치지 않게 하고 중복 파일이 집계 수치를 왜곡하지 않는지 확인합니다.",
+          "실습용으로 일부러 LCOV 텍스트를 `coverage.xml`이라는 이름으로 저장한 뒤 사전 검사와 업로드 실패 메시지를 비교할 수 있습니다. 유료 또는 제한된 GitHub 기능을 사용할 수 없다면 로컬 파서와 모의 업로드 검증으로 입력 계약을 연습하고 실제 서비스 결과를 재현했다고 표현하지 않습니다."
+        ],
+        "code": "# Python 예시\npytest --cov=. --cov-report=xml\n\n# 확인 항목\n# coverage.xml의 생성 시각과 크기\n# Cobertura 형식인지 여부\n# 소스 파일 경로와 행별 hit 값"
+      },
+      {
+        "heading": "6. SQL은 실행과 보고서의 계보를 보관한다",
+        "paragraphs": [
+          "여러 프로젝트의 CI 품질을 비교하려면 테스트 결과와 커버리지 보고서 메타데이터를 구분해 저장합니다. `ci_run`, `test_summary`, `coverage_report`, `upload_result`의 네 표를 생각할 수 있습니다. 실행 ID와 커밋 SHA로 연결하고, 업로드 상태에 `NOT_GENERATED`, `INVALID_FORMAT`, `PERMISSION_DENIED`, `ACCEPTED` 같은 값을 둡니다.",
+          "SQL로 ‘테스트 성공인데 보고서가 없는 실행’, ‘유효하지 않은 형식’, ‘기본 브랜치 기준선이 오래된 PR’을 찾습니다. 수치가 존재하는 실행만 평균을 내면 실패한 파이프라인이 빠져 좋아 보일 수 있으므로 보고서 생성 성공률과 업로드 성공률도 함께 제시합니다.",
+          "이 표는 수업용 운영 설계입니다. GitHub가 제공하는 공식 DB 스키마가 아닙니다. 로그를 장기 보관할 때 개인 식별자와 민감한 경로를 최소화하고 프로젝트별 접근 권한과 보존 기간을 정해야 합니다."
+        ],
+        "code": "SELECT project_id,\n       COUNT(*) AS runs,\n       SUM(CASE WHEN test_status='PASSED' THEN 1 ELSE 0 END) AS test_passed,\n       SUM(CASE WHEN upload_status='ACCEPTED' THEN 1 ELSE 0 END) AS coverage_uploaded\nFROM ci_run\nGROUP BY project_id;"
+      },
+      {
+        "heading": "7. Java API와 AI는 실패 원인을 추적하는 도구로 쓴다",
+        "paragraphs": [
+          "Java 대시보드 API는 실행 ID를 받아 테스트 요약, 보고서 파일 메타데이터, 업로드 결과, PR 비교 상태를 한 화면에 보여줄 수 있습니다. 상태마다 해결 안내를 다르게 제시합니다. `INVALID_FORMAT`이면 생성 도구의 출력 형식을 바꾸고, `NOT_GENERATED`이면 테스트 명령과 경로를 확인하며, 기준선 없음이면 기본 브랜치 실행을 살핍니다.",
+          "AI는 CI 로그를 요약하고 다음 확인 지점을 제안할 수 있습니다. 그러나 로그에 ‘업로드 성공’이 있다고 해서 PR 커버리지 반영까지 확정하지 않습니다. AI 답변에 근거가 된 로그 줄과 확인되지 않은 후속 단계를 표시하고, 수정 전후의 실제 실행 결과를 사람이 비교합니다.",
+          "클라우드 러너에서는 캐시 때문에 이전 파일이 남을 수 있습니다. 작업 시작 시 보고서 출력 경로를 새 실행의 아티팩트 디렉터리로 고정하고, 업로드 전에 생성 시각과 해시를 기록합니다. 파일을 무조건 삭제하기보다 격리된 새 작업 공간에서 매번 생성하면 계보가 명확해집니다."
+        ],
+        "table": {
+          "headers": [
+            "상태",
+            "Java 화면 안내",
+            "AI가 제안할 점검",
+            "확정 근거"
+          ],
+          "rows": [
+            [
+              "보고서 없음",
+              "테스트·출력 경로 확인",
+              "명령과 경로 후보",
+              "파일 존재·생성 시간"
+            ],
+            [
+              "형식 오류",
+              "Cobertura 생성·변환",
+              "도구 설정 후보",
+              "업로드 오류 로그"
+            ],
+            [
+              "권한 오류",
+              "이벤트·토큰 정책 확인",
+              "권한 차이 설명",
+              "워크플로 권한 로그"
+            ],
+            [
+              "PR 미표시",
+              "기준 브랜치와 PR 업로드 확인",
+              "빠진 단계 추적",
+              "두 브랜치 결과"
+            ]
+          ]
+        }
+      },
+      {
+        "heading": "8. 평가 기준은 커버리지 숫자보다 오류를 찾아내는 흐름이다",
+        "paragraphs": [
+          "2주 프로젝트의 첫 주에는 Python과 Java 작은 코드를 만들고 정상·경계·예외 테스트를 작성합니다. Cobertura 보고서를 생성하고 테스트 수, 커버리지 수치, 실제로 잡힌 결함을 함께 기록합니다. 의도적인 잘못된 형식과 누락 파일 사례를 만들어 CI가 어디에서 실패하는지 확인합니다.",
+          "둘째 주에는 SQL 실행 이력과 Java 상태 화면을 연결합니다. AI 요약을 쓴다면 사전에 만든 실패 사례에 대해 올바른 점검 순서를 제안하는지 평가합니다. 업로드 성공으로 보였으나 PR에 표시되지 않는 경우까지 포함해 단계별 진단을 시험합니다.",
+          "최종 평가는 누락·형식 오류를 얼마나 빨리 발견하는지, 기준선과 PR의 행 커버리지를 올바르게 구분하는지, 수치가 높아도 테스트 기대값이 부족한 사례를 지적하는지 확인합니다. GitHub의 새 검증은 입력 형식 오류를 눈에 띄게 만들지만, 학생이 배워야 할 역량은 데이터가 실제로 다음 단계에 전달됐는지 끝까지 확인하는 것입니다."
+        ],
+        "bullets": [
+          "테스트 결과와 보고서 생성 결과를 따로 기록했는가",
+          "Cobertura XML 형식을 실제로 검증했는가",
+          "기본 브랜치와 PR 비교 조건을 확인했는가",
+          "행 커버리지의 한계를 설명했는가",
+          "실패 시나리오가 올바른 단계에서 중단되는가",
+          "AI 설명을 실제 로그와 결과로 검증했는가"
+        ]
+      }
+    ],
+    "connection": "Python의 pytest-cov와 Java의 JaCoCo 변환으로 Cobertura XML을 생성합니다. SQL은 CI 실행·보고서·업로드 결과를 연결해 실패율을 분석하고 Java API는 단계별 진단 상태를 보여줍니다. AI는 로그 점검 후보를 제안하며 클라우드 CI는 테스트·보고서·권한·PR 비교를 순서대로 실행합니다.",
+    "learningPoints": [
+      "테스트 성공과 커버리지 반영의 차이를 설명할 수 있는가",
+      "Cobertura XML이 필요한 이유를 설명할 수 있는가",
+      "Python과 Java의 보고서 생성 경로를 구분할 수 있는가",
+      "행 커버리지와 테스트 품질의 차이를 설명할 수 있는가",
+      "SQL로 보고서 계보와 업로드 실패를 찾을 수 있는가",
+      "AI 진단을 실제 CI 로그와 PR 결과로 검증할 수 있는가"
+    ],
+    "projectPrompt": "Python과 Java 작은 프로젝트에서 Cobertura XML 커버리지 보고서를 만들고 CI 단계별 상태를 기록하세요. 형식 오류, 파일 누락, 기준선 부재 사례를 주입해 SQL 집계와 Java 진단 API가 정확히 구분하는지 확인하세요. AI는 로그 요약과 점검 제안에만 사용하고 테스트 품질은 경계·예외 사례로 따로 평가하세요."
+  },
+  {
     "slug": "2026-11-27-document-extraction-grounding",
     "date": "2026-11-27",
     "tag": "DOCUMENT AI · DATA QUALITY · HUMAN REVIEW",
