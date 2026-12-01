@@ -33,3 +33,25 @@
 @media(max-width:700px){.intro h1{font-size:clamp(38px,10vw,61px)}}
 
 .glb-model-link{display:block;color:var(--lime);font-size:11px;font-weight:800;margin-top:10px;padding:10px 5px;border-radius:5px;text-decoration:underline;text-underline-offset:3px}.glb-model-link:hover{background:rgba(137,248,255,.12)}
+
+/* Lab model links: retain existing type/colour tokens and keep the HUD compact. */
+.room-model-links{margin-top:16px;max-width:100%;color:var(--ink)}
+.room-model-links summary{cursor:pointer;width:max-content;max-width:100%;padding:10px 2px;font-size:12px;font-weight:800;color:var(--lime)}
+.room-model-links summary:focus-visible{outline:3px solid var(--lime);outline-offset:3px}
+.room-model-grid{display:flex;flex-wrap:wrap;gap:4px 12px}
+.room-model-grid .glb-model-link{margin:0;min-height:38px;padding:10px 4px}
+.location-panel{max-height:calc(100dvh - 210px);overflow-y:auto;overscroll-behavior:contain}
+.location-panel .room-model-grid{display:grid;gap:0}
+.intro{max-height:calc(100dvh - 125px);overflow-y:auto;padding:8px 5px 10px}
+.intro.hidden,.intro.hidden *{pointer-events:none}
+@media (max-width:700px){
+ .intro{max-height:calc(100dvh - 86px);overflow:auto}
+ .location-panel{max-height:calc(100dvh - 265px)}
+ .room-model-links{margin-top:7px}
+ .room-model-grid .glb-model-link{min-height:44px;padding:12px 2px}
+ .goto{min-height:40px}
+}
+@media (pointer:coarse) and (min-width:701px) and (max-height:550px){
+ .location-panel{top:100px;max-height:calc(100dvh - 180px)}
+ .intro{max-height:calc(100dvh - 110px);top:calc(50% + 30px)}
+}

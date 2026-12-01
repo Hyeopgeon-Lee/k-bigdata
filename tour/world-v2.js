@@ -1,11 +1,12 @@
 // Video-grounded 3F reconstruction, 2026-11-27.
 // Architectural positions are approximate; the plan and two continuous walk-through videos
 // determine topology. Do not treat these coordinates as surveyed measurements.
-export function buildVideoWorld(T) {
+export function buildVideoWorld(T, labs) {
  const scene = new T.Scene();
  scene.background = new T.Color('#d4dee6');
  scene.fog = new T.Fog('#d4dee6',48,95);
- const solids=[], doors={}, hotspots=[];
+ const doors={}, hotspots=[], labFallbacks={};
+ let buildParent=scene;
  const material=(c,r=.82,m=0)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m});
  const M={
   wall:material('#f1eee8'), wallLight:material('#e5e8e8'), wood:material('#c09a72'),
@@ -20,10 +21,10 @@ export function buildVideoWorld(T) {
   glow:new T.MeshBasicMaterial({color:'#f2fbff'}),
   darkGlow:new T.MeshBasicMaterial({color:'#16435a'})
  };
- function mesh(geom,mat,x,y,z,parent=scene){
+ function mesh(geom,mat,x,y,z,parent=buildParent){
    const o=new T.Mesh(geom,mat);o.position.set(x,y,z);o.castShadow=false;o.receiveShadow=true;parent.add(o);return o;
  }
- function cube(x,y,z,w,h,d,mat,parent=scene){return mesh(new T.BoxGeometry(w,h,d),mat,x,y,z,parent);}
+ function cube(x,y,z,w,h,d,mat,parent=buildParent){return mesh(new T.BoxGeometry(w,h,d),mat,x,y,z,parent);}
  function wall(x1,z1,x2,z2,height=3.45,mat=M.wall) {
    const dx=x2-x1,dz=z2-z1, len=Math.hypot(dx,dz);
    const w=cube((x1+x2)/2,height/2,(z1+z2)/2,len,height,.13,mat);
@@ -126,7 +127,7 @@ export function buildVideoWorld(T) {
    label(z<14?'AWARD · 수상':'MOU · 협약',12.19,2.05,z,.98,Math.PI/2,'#f5f2e8','#675329',58);
  }
  // Common wood doors and room signage / walls on east corridor.
- function openingDoor(id,name,x,z,orientation='x',width=1.28,glass=true){
+ function openingDoor(id,name,x,z,orientation='x',width=1.28,glass=true,frameInModel=false,side=1){
    const frame = M.wood;
    if(orientation==='x') {
       cube(x,3.25,z,.19,.22,width+.26,frame);
@@ -137,7 +138,7 @@ export function buildVideoWorld(T) {
       cube(0,1.50,width/2,.13,2.7,.04,M.metal,pivot);
       cube(0,1.45,width-.17,.15,.36,.06,M.metal,pivot);
       const hit=hotspot('door-'+id,name+' 출입문','문을 열어 실내로 들어갈 수 있습니다.',x,1.65,z,.40,2.87,width,'door');hit.userData.interactive.doorId=id;
-      doors[id]={id,kind:'hinge',parts:[pivot],open:0,target:0,hit,position:[x,z]};
+      doors[id]={id,kind:'hinge',swing:frameInModel?(side===1?-1:1):1,parts:[pivot],open:0,target:0,hit,position:[x,z]};
    }else{
       cube(x,3.25,z,width+.25,.22,.19,frame);
       cube(x-width/2,1.7,z,.13,3.34,.19,frame);
@@ -148,83 +149,42 @@ export function buildVideoWorld(T) {
       doors[id]={id,kind:'hinge-z',parts:[pivot],open:0,target:0,hit,position:[x,z]};
    }
  }
- // West side: 8316, separated by two corridor-facing doors.
- const lab={x0:-1.4,x1:8.37,z0:17.35,z1:36.72};
- cube(3.45,-.08,27.0,9.75,.16,19.33,M.labFloor);
- cube(3.45,3.49,27.0,9.75,.14,19.33,M.white);
- wall(lab.x0,lab.z0,lab.x1,lab.z0);wall(lab.x0,lab.z1,lab.x1,lab.z1);
- wall(lab.x0,lab.z0,lab.x0,lab.z1);
- // Door gaps in east wall between corridor and the 8316 lab.
- wall(8.37,17.35,8.37,20.65);wall(8.37,22.05,8.37,33.6);wall(8.37,35.0,8.37,36.72);
- openingDoor('lab-front','8316호 빅데이터실습실',8.37,21.35);
- openingDoor('lab-rear','8316호 빅데이터실습실',8.37,34.3);
- label('8316 · 빅데이터실습실',8.49,2.97,24.5,2.2,-Math.PI/2,'#f0f3f4','#274969',50);
- // Outer windows (window bays with daylight).
- for(const z of [19.6,23.0,26.4,29.8,33.2]){
-   cube(lab.x0+.05,2.02,z,.10,1.61,2.43,M.glass);
-   cube(lab.x0+.01,1.17,z,.15,.045,2.5,M.metal);
-   cube(lab.x0+.01,2.84,z,.15,.045,2.5,M.metal);
-   cube(lab.x0+.02,2.0,z,.15,1.68,.035,M.metal);
- }
- // Video and photos: built-in porcelain-white recessed board, screen in front.
- cube(3.45,1.99,17.48,6.82,1.83,.07,M.white);
- cube(3.45,3.16,17.57,7.08,.14,.20,M.metal);
- cube(3.45,2.08,17.69,6.58,1.66,.028,material('#edf2f1',.33));
- // Ceiling-mounted projector between rows.
- cube(3.45,3.26,20.85,.48,.20,.62,M.black);
- cube(3.45,3.46,20.85,.04,.28,.06,M.metal);
- label('8316 · BIG DATA LAB',3.45,2.0,17.74,4.9,0,'#e9f0f0','#304e60',50);
- // 3 desks across, 5 rows, each pair with two screens, all facing front (south).
- function workstation(x,z,teacher=false){
-   const w=teacher?1.75:2.30;
-   cube(x,.75,z,w,.085,.78,M.desk);
-   cube(x,.40,z,w-.10,.10,.63,M.trim);
-   for(const offset of teacher?[0]:[-.57,.57]){
-     cube(x+offset,1.13,z+.13,.79,.49,.08,M.black);
-     cube(x+offset,1.13,z+.08,.69,.37,.02,material('#233744',.37));
-     cube(x+offset,.91,z+.13,.07,.16,.10,M.metal);
-     cube(x+offset,.79,z+.30,.47,.015,.14,M.black);
-     // Chair on north side, facing the screen on south wall.
-     cube(x+offset,.48,z+.64,.47,.13,.47,M.blue);
-     cube(x+offset,.88,z+.88,.48,.69,.11,M.blue);
-     for(const sx of [-.18,.18])cube(x+offset+sx,.23,z+.65,.05,.39,.05,M.metal);
+ // Independent 8316 and 8320 GLBs share the exact coordinates below.
+ // Keep a low-detail fallback only while an asset is loading or unavailable.
+ for(const [id,r] of Object.entries(labs)){
+   const [xmin,xmax,zmin,zmax]=r.bounds,cx=(xmin+xmax)/2,cz=(zmin+zmax)/2;
+   const doorX=r.doorSide===1?xmax:xmin,outerX=r.doorSide===1?xmin:xmax;
+   const group=new T.Group();group.name='ROOM_'+id+'_FALLBACK';scene.add(group);labFallbacks[id]=group;buildParent=group;
+   cube(cx,-.08,cz,xmax-xmin,.16,zmax-zmin,M.labFloor);cube(cx,3.49,cz,xmax-xmin,.14,zmax-zmin,M.white);
+   wall(xmin,zmin,xmax,zmin);wall(xmin,zmax,xmax,zmax);wall(outerX,zmin,outerX,zmax);
+   let last=zmin;
+   for(const d of [...r.doors].sort((a,b)=>a.z-b.z)){
+     wall(doorX,last,doorX,d.z-r.doorWidth/2);last=d.z+r.doorWidth/2;
    }
- }
- for(const z of [22.4,24.9,27.4,29.9,32.4]){
-   for(const x of [0.25,3.45,6.65]) workstation(x,z);
- }
- // Teacher at front-right from facing front, near western part of front wall.
- workstation(.32,19.0,true);
- // White meeting table and textbook shelf toward rear.
- cube(2.1,.72,35.6,2.05,.08,.78,M.white);
- cube(.05,1.0,35.82,1.04,1.92,.54,M.wood);
- for(let k=0;k<8;k++)cube(-.35+k*.11,1.82,35.54,.085,.27,.15,material(k%2?'#3b648e':'#c8b37a'));
- for(let z=20.1;z<=34.5;z+=2.7){ceilingPanel(3.4,z,2.8,.52);light(3.5,z,2.8);}
- // Right side: 8320 (south), 8319 and 8318 (middle), 8317 curved lounge (north).
- const eastX0=12.03,eastX1=20.5;
- const sections=[
-    {id:'8320',name:'인공지능실습실',a:7.7,b:25.1,door:15.4},
-    {id:'8319',name:'회의실',a:25.1,b:29.2,door:27.25},
-    {id:'8318',name:'회의실',a:29.2,b:33.4,door:31.25}
- ];
- // 8318 geometry and its planned furniture are supplied by an external GLB.
- // Avoid overlapping duplicate walls, ceiling and conference table.
- for(const s of sections){
-   if(s.id==='8318'||s.id==='8319'){
-     openingDoor('room-'+s.id,s.id+'호 '+s.name,eastX0,s.door,'x',1.40,true);
-     label(s.id+' · '+s.name,11.89,2.95,s.door+1.8,1.96,Math.PI/2,'#f2f4f4','#274969',54);
-     light(16.25,31.3,3.3);
-     continue;
+   wall(doorX,last,doorX,zmax);
+   for(const z of r.rows)for(const x of r.columns){
+     cube(x,.76,z,r.deskWidth,.08,.78,M.desk);
+     for(const off of [-r.deskWidth/4,r.deskWidth/4]){
+       cube(x+off,1.16,z+r.front*.16,.68,.43,.07,M.black);
+       cube(x+off,.47,z-r.front*.70,.45,.12,.43,M.blue);
+     }
    }
-   cube(16.25,-.085,(s.a+s.b)/2,8.47,.17,s.b-s.a,M.labFloor);
-   cube(16.25,3.49,(s.a+s.b)/2,8.47,.12,s.b-s.a,M.white);
-   wall(eastX0,s.a,eastX1,s.a);wall(eastX0,s.b,eastX1,s.b);
-   wall(eastX1,s.a,eastX1,s.b);
-   wall(eastX0,s.a,eastX0,s.door-.70);
-   wall(eastX0,s.door+.70,eastX0,s.b);
-   openingDoor('room-'+s.id,s.id+'호 '+s.name,eastX0,s.door,'x',1.40,true);
-   label(s.id+' · '+s.name,11.89,2.95,s.door+1.8,1.96,Math.PI/2,'#f2f4f4','#274969',54);
-   ceilingPanel(16.4,(s.a+s.b)/2,2.3,.5);
+   cube(r.teacher[0],.76,r.teacher[1],1.7,.08,.78,M.desk);
+   cube(r.teacher[0],1.16,r.teacher[1],.68,.43,.07,M.black);
+   const frontZ=r.front===-1?zmin:zmax;
+   cube(cx,1.93,frontZ-r.front*.12,6.55,1.62,.06,M.white);
+   buildParent=scene;
+   for(const d of r.doors)openingDoor(d.id,id+'호 '+r.name,doorX,d.z,'x',r.doorWidth,true,true,r.doorSide);
+   label(id+' · '+r.name,doorX+r.doorSide*.08,2.98,r.doors[0].z-r.front*1.65,2.25,r.doorSide*Math.PI/2,'#f0f3f4','#274969',50);
+   for(let z=zmin+1.6;z<zmax;z+=3.0)light(cx,z,2.1);
+   const board=hotspot(id+'-screen',id+'호 전동 스크린','전동 영사 스크린을 올리거나 내릴 수 있습니다.',cx,2.10,frontZ-r.front*.30,6.55,1.90,.20,'lab-screen');
+   board.userData.interactive.room=id;
+ }
+ // Meeting rooms remain independent GLBs. Retain corridor doors and existing hotspots.
+ for(const [id,door] of [['8319',27.25],['8318',31.25]]){
+   openingDoor('room-'+id,id+'호 회의실',12.03,door,'x',1.40,true);
+   label(id+' · 회의실',11.89,2.95,door+1.8,1.96,Math.PI/2,'#f2f4f4','#274969',54);
+   light(16.25,door,3.3);
  }
  // 8318 and 8319 rooms use matching independent high-detail GLB geometry.
  // No placeholder desks, chairs, walls or ceilings remain for these rooms.
@@ -237,9 +197,6 @@ export function buildVideoWorld(T) {
  hotspot('8318-screen','8318호 전동 스크린',
   '8318호에만 설치되는 천장형 전동스크린과 빔프로젝터입니다. 화면을 클릭해 스크린을 올리고 내릴 수 있습니다.',
   20.09,2.23,31.3,.30,2.01,2.83,'screen-toggle');
- // 8320: visible computer screens and realistic simple workstation silhouettes.
- for(const z of [10.9,13.7,16.5,19.3,22.1])
-   for(const x of [13.8,16.4,19.0]) workstation(x,z);
  // 8317 is a real external GLB scene generated by tools/build_room8317.py.
  // Keep corridor-side swinging entrance and scene hotspots here for navigation.
  // Furniture and curved architecture are no longer fabricated in this source.
@@ -269,7 +226,7 @@ export function buildVideoWorld(T) {
    '8317':{x:17.1,z:37.7},
    '8318':{x:16.3,z:31.4},
    '8319':{x:16.3,z:27.2},
-   '8320':{x:16.3,z:16.4}
+   '8320':{x:12.55,z:23.65}
  };
  function region(x,z){
    if(x>=-4.01 && x<=.38 && z>=3.02 && z<7.99)return 'elevator';
@@ -287,7 +244,7 @@ export function buildVideoWorld(T) {
    '8316':[[ -1.8,3.3],[-1.8,.7],[10.18,.7],[10.18,21.35],[7.5,21.35],[5.4,22.2]],
    '8317':[[ -1.8,3.3],[-1.8,.7],[10.18,.7],[10.18,37.8],[12.9,37.8],[16.5,37.8]]
  };
- return {scene,doors,hotspots,zones,routes,region,
+ return {scene,doors,hotspots,zones,routes,region,labFallbacks,
    open(id){if(doors[id])doors[id].target=1;},
    elevator(){doors.elevator.target=1;},
    update(dt){
@@ -296,7 +253,7 @@ export function buildVideoWorld(T) {
        if(d.kind==='elevator'){
          d.parts[0].position.x=-2.88-d.open*2.04;
          d.parts[1].position.x=-.77+d.open*2.04;
-       }else d.parts[0].rotation.y=(d.kind==='hinge-z'?-1:1)*d.open*1.48;
+       }else d.parts[0].rotation.y=(d.kind==='hinge-z'?-1:(d.swing??1))*d.open*1.48;
        if(d.hit)d.hit.visible=d.open<.65;
      }
    }

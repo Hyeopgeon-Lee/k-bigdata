@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+ <meta name="description" content="한국폴리텍대학 서울강서캠퍼스 8320호 인공지능실습실의 30석 3D 공간 모델. 교수자 PC 전면 왼쪽, 출입문 2개, 화이트보드 및 전동 스크린.">
+ <meta name="robots" content="index,follow">
+ <meta property="og:type" content="website">
+ <meta property="og:url" content="https://ai.k-bigdata.kr/tour/room-8320.html">
+ <meta property="og:title" content="8320호 인공지능실습실 3D 모델 | 빅데이터소프트웨어공학과">
+ <meta property="og:description" content="한국폴리텍대학 서울강서캠퍼스 8320호 인공지능실습실의 30석 3D 공간 모델. 교수자 PC 전면 왼쪽, 출입문 2개, 화이트보드 및 전동 스크린.">
+ <meta property="og:image" content="https://ai.k-bigdata.kr/assets/promo/og-department.png">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:title" content="8320호 인공지능실습실 3D 모델 | 빅데이터소프트웨어공학과">
+ <meta name="twitter:description" content="한국폴리텍대학 서울강서캠퍼스 8320호 인공지능실습실의 30석 3D 공간 모델. 교수자 PC 전면 왼쪽, 출입문 2개, 화이트보드 및 전동 스크린.">
+ <meta name="twitter:image" content="https://ai.k-bigdata.kr/assets/promo/og-department.png">
+ <meta name="theme-color" content="#0c1a28">
+ <title>8320호 인공지능실습실 3D 모델 | 빅데이터소프트웨어공학과</title>
+ <link rel="canonical" href="https://ai.k-bigdata.kr/tour/room-8320.html">
+ <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+ <link rel="stylesheet" href="/tour/lab-viewer.css">
+ <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"}}</script>
+</head>
+<body data-room="8320">
+ <div id="view" role="img" aria-label="8320호 인공지능실습실 GLB 모델 360도 화면"></div>
+ <header class="toolbar">
+   <div><p class="tag">ROOM 8320 · 3D MODEL</p><h1>8320호 인공지능실습실</h1><p class="subtitle">학생 PC 30대 · 2인용 책상 15개 · 출입문 2개</p></div>
+   <a href="/tour/">전체 학과 투어 ↗</a>
+ </header>
+ <div class="note"><strong>조작:</strong> 드래그하여 회전 · 두 손가락/휠로 확대·축소<br>교수자 PC 전면 왼쪽 · 도면과 지정 배치를 기준으로 제작한 모델로 실측 치수와 차이가 있을 수 있습니다.</div>
+ <div class="buttons" aria-label="실습실 보기 조작">
+   <button type="button" id="perspective">전체 조감도</button><button type="button" id="entrance">입구에서 보기</button>
+   <button type="button" id="front">전면 시설 보기</button><button type="button" id="screen" aria-pressed="false">전동 스크린 내리기</button>
+ </div>
+ <div class="status" id="loading" role="status"><p id="loading-text">8320호 GLB 모델을 불러오는 중입니다…</p><div id="status-actions" class="status-actions" hidden><button type="button" id="retry">다시 시도</button><a href="/tour/">전체 학과 투어</a></div></div>
+ <script type="module" src="/tour/lab-viewer.js"></script>
+ <script>setTimeout(function(){if(!window.labViewerReady){document.getElementById("loading-text").textContent="3D 모델을 열 수 없습니다. WebGL 지원 또는 네트워크 상태를 확인해 주세요.";document.getElementById("status-actions").hidden=false;}},15000)</script>
+</body>
+</html>
