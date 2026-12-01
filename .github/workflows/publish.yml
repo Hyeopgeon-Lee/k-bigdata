@@ -33,7 +33,7 @@ jobs:
         run: python -m pip install Pillow==11.3.0
       - name: 학과 공간 독립 GLB 모델 생성
         run: |
-          python -m pip install 'trimesh==4.11.1' 'numpy>=1.26,<3'
+          python -m pip install 'trimesh==4.11.1' 'numpy>=1.26,<3' 'scipy==1.17.0'
           python tools/build_room8317.py
           python tools/build_room8318.py
           python tools/build_room8319.py
