@@ -1,5 +1,163 @@
 [
   {
+    "slug": "2026-12-04-nosql-conversational-analytics",
+    "date": "2026-12-04",
+    "tag": "DATA AGENTS · NOSQL · CLOUD",
+    "title": "자연어로 NoSQL을 물으면 무엇이 실행될까? Bigtable·Firestore 데이터 에이전트 검증하기",
+    "excerpt": "Bigtable과 Firestore의 대화형 분석 공개 미리보기를 계기로 질문, 문맥, 생성 쿼리, 실행 결과를 분리해 검증하는 방법을 설명합니다.",
+    "source": "Google Cloud 발표와 제품 문서",
+    "sourceUrl": "https://cloud.google.com/blog/products/databases/conversational-analytics-for-bigtable--firestore-on-google-cloud",
+    "references": [
+      {
+        "title": "Google Cloud Blog — Announcing Conversational Analytics for Bigtable and Firestore",
+        "url": "https://cloud.google.com/blog/products/databases/conversational-analytics-for-bigtable--firestore-on-google-cloud"
+      },
+      {
+        "title": "Google Cloud Docs — Conversational analytics for Bigtable overview",
+        "url": "https://docs.cloud.google.com/gemini/data-agents/conversational-analytics/bigtable"
+      },
+      {
+        "title": "Google Cloud Docs — Conversational analytics for Firestore with MongoDB compatibility",
+        "url": "https://docs.cloud.google.com/gemini/data-agents/conversational-analytics/firestore-mongodb-compatibility"
+      },
+      {
+        "title": "Google Cloud Docs — Introduction to QueryData",
+        "url": "https://docs.cloud.google.com/gemini/data-agents/querydata"
+      },
+      {
+        "title": "Google Cloud Docs — Conversational Analytics API known limitations",
+        "url": "https://docs.cloud.google.com/gemini/data-agents/conversational-analytics-api/known-limitations"
+      }
+    ],
+    "editorialVersion": 2,
+    "connection": "Python으로 질문별 기대 결과와 실제 결과를 비교하고, SQL과 MongoDB Query Language의 차이를 학습하며, Java API로 질문·쿼리·근거를 전달합니다. AI에는 스키마 설명과 검증 절차가 필요하고, 클라우드에서는 권한·지역·비용·미리보기 상태를 점검합니다.",
+    "learningPoints": [
+      "자연어 질문에서 생성 쿼리까지의 데이터 흐름을 설명할 수 있는가",
+      "Bigtable의 GoogleSQL과 Firestore Enterprise의 MQL을 구분할 수 있는가",
+      "에이전트 문맥과 직접 질문의 차이를 설명할 수 있는가",
+      "결과의 정확성과 접근 권한을 별도로 평가할 수 있는가",
+      "실습 제안과 제품 문서의 확인된 사실을 구분할 수 있는가"
+    ],
+    "projectPrompt": "가상 주문 데이터를 Bigtable형 테이블과 Firestore형 문서로 각각 설계하고 같은 질문 다섯 개에 대한 예상 쿼리와 예상 결과를 작성하세요. 생성 쿼리, 실행 결과, 권한, 비용을 검증하는 평가표를 만들고 Python·SQL·Java 구현 초안을 비교하세요.",
+    "sections": [
+      {
+        "heading": "1. 자연어 질문 뒤에는 데이터베이스 쿼리가 있다",
+        "paragraphs": [
+          "Google Cloud는 2026년 12월 2일 Bigtable과 Firestore의 대화형 분석을 공개 미리보기로 발표했습니다. 사용자가 자연어로 질문하면 데이터 에이전트가 데이터 소스와 문맥을 해석하고, 해당 데이터베이스 언어의 쿼리를 만들며, 결과와 설명을 반환하는 방식입니다. 발표는 Bigtable에 GoogleSQL, Firestore Enterprise에 MongoDB Query Language(MQL)를 연결합니다.",
+          "이 기능을 ‘AI가 데이터를 안다’고 이해하면 중요한 단계가 빠집니다. 질문 자체에는 테이블 이름, 시간대, 결측값 처리, ‘활성 사용자’의 정의가 들어 있지 않을 수 있습니다. 같은 문장을 다른 스키마에 적용하면 다른 쿼리가 나옵니다. 따라서 질문에서 답으로 곧장 뛰지 말고 질문→문맥→생성 쿼리→데이터베이스 실행→결과 설명을 각각 확인해야 합니다.",
+          "공개 미리보기라는 상태도 중요합니다. 적용 가능한 에디션, 지역, 권한, 가격과 API 세부 사항은 제품 문서에서 다시 확인해야 합니다. 미리보기 기능을 기존 서비스의 모든 버전에서 동일하게 사용할 수 있다고 가정할 수 없습니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Blog — Bigtable and Firestore conversational analytics",
+            "url": "https://cloud.google.com/blog/products/databases/conversational-analytics-for-bigtable--firestore-on-google-cloud"
+          }
+        ]
+      },
+      {
+        "heading": "2. Bigtable과 Firestore는 같은 NoSQL이 아니다",
+        "paragraphs": [
+          "Bigtable은 행 키와 열 계열 중심으로 대량의 데이터를 다루는 서비스입니다. 이번 발표의 대화형 분석은 Bigtable의 GoogleSQL 쿼리 계층을 사용한다고 설명합니다. 예를 들어 시간순 이벤트를 저장한 테이블에 ‘지난 하루 동안 사용자별 요청 수’를 물으면, 실제 실행 가능한 열과 시간 필터를 가진 집계 쿼리가 필요합니다. 질문 문장은 쿼리의 의도일 뿐 정확한 행 키 설계나 접근 범위를 대신하지 않습니다.",
+          "Firestore는 문서와 컬렉션으로 데이터를 구성합니다. 발표에서 다루는 Firestore 대상은 MongoDB 호환성을 사용하는 Enterprise 에디션이며 생성 언어는 MQL입니다. 중첩 필드가 들어 있는 주문 문서에서 금액 합계를 구하려면 필드 경로와 데이터 타입을 정확히 알아야 합니다. 일반 Firestore 앱에서 쓰는 모든 SDK 쿼리가 곧바로 이 대화형 분석 경로와 같다고 해석하면 안 됩니다.",
+          "두 제품에 같은 자연어 질문을 보내더라도 저장 형태와 쿼리 언어가 다릅니다. 학생 실습에서는 정답 숫자만 비교하기보다 어떤 필드를 읽고 어떤 조건으로 묶었는지를 비교하면 데이터 모델 차이를 더 잘 볼 수 있습니다."
+        ],
+        "table": {
+          "headers": [
+            "항목",
+            "Bigtable",
+            "Firestore Enterprise"
+          ],
+          "rows": [
+            [
+              "데이터 모델",
+              "행 키와 열 계열",
+              "컬렉션과 문서"
+            ],
+            [
+              "발표의 생성 쿼리",
+              "GoogleSQL",
+              "MongoDB Query Language"
+            ],
+            [
+              "확인할 설계 요소",
+              "키와 시간 범위, 집계 대상",
+              "중첩 필드 경로, 자료형, 집계 단계"
+            ]
+          ]
+        },
+        "references": [
+          {
+            "title": "Google Cloud Blog — Supported edition and generated dialect table",
+            "url": "https://cloud.google.com/blog/products/databases/conversational-analytics-for-bigtable--firestore-on-google-cloud"
+          }
+        ]
+      },
+      {
+        "heading": "3. 에이전트 문맥은 용어 사전이자 쿼리 계약이다",
+        "paragraphs": [
+          "Bigtable 제품 문서는 데이터 에이전트를 선택한 테이블·뷰 같은 지식 소스와 사용 사례별 지침의 묶음으로 설명합니다. 필드 설명, 업무 용어의 동의어, 기본 필터와 그룹 기준을 문맥에 넣을 수 있습니다. 예를 들어 ‘활성 고객’을 최근 30일에 성공 주문이 하나 이상 있는 고객으로 정의한다면, 이 정의를 문서화해야 에이전트가 다른 기준을 임의로 택할 위험을 줄일 수 있습니다.",
+          "문맥 없이 데이터 소스에 직접 질문할 수도 있지만, Bigtable 개요는 데이터 에이전트의 처리 지침이 없는 직접 대화의 결과가 덜 정확할 수 있다고 경고합니다. 이것은 특정 실험에서 항상 에이전트가 더 좋다는 측정값이 아닙니다. 제품 문서가 안내하는 설계상의 주의점입니다.",
+          "실습 제안으로 작은 주문 스키마에 ‘매출’, ‘결제 완료’, ‘반품 제외’의 정의를 적고 질문 다섯 개를 만듭니다. 문맥을 넣기 전후에 생성된 쿼리의 필터와 집계 대상이 정의와 일치하는지 수작업으로 평가합니다. 숫자가 우연히 같더라도 조건이 틀리면 정답으로 처리하지 않습니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Docs — Bigtable conversational analytics overview",
+            "url": "https://docs.cloud.google.com/gemini/data-agents/conversational-analytics/bigtable"
+          }
+        ]
+      },
+      {
+        "heading": "4. 읽기 전용 분석과 문서 수정 도구를 구분한다",
+        "paragraphs": [
+          "발표는 대화형 분석이 운영 데이터베이스에 만드는 쿼리를 읽기 전용으로 실행한다고 설명합니다. 동시에 Firestore MCP 서버에는 문서 추가, 수정, 조회 같은 별도 도구가 존재한다고 소개합니다. 둘 다 ‘AI가 데이터베이스에 연결된다’는 표현으로 묶이지만 권한과 결과는 다릅니다. 읽기 전용 질문 인터페이스를 구성했다고 해서 수정 도구까지 안전하다고 판단하면 안 됩니다.",
+          "실습 설계에서는 분석용 서비스 계정과 문서 수정용 서비스 계정을 분리합니다. 학생이 ‘지난주 주문 수’를 묻는 경우 읽기 권한만 필요합니다. ‘주문 상태를 완료로 바꿔 줘’라는 요청은 별도 승인과 변경 기록이 필요한 작업입니다. 어느 요청이 어떤 도구를 호출했는지 로그에서 확인하고, 읽기 전용 경로에서 변경 요청이 실행되지 않는지 시험합니다.",
+          "제품 문서는 IAM 역할과 권한으로 데이터 에이전트 접근을 제어한다고 안내합니다. 또한 알려진 제약 문서는 데이터 소스 제한만 믿고 넓은 사용자 권한을 그대로 두면 의도하지 않은 테이블이 결과에 포함될 수 있음을 경고합니다. 따라서 프롬프트 문구보다 실제 데이터베이스 권한을 먼저 최소화해야 합니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Docs — Bigtable security and IAM",
+            "url": "https://docs.cloud.google.com/gemini/data-agents/conversational-analytics/bigtable"
+          },
+          {
+            "title": "Google Cloud Docs — Known limitations",
+            "url": "https://docs.cloud.google.com/gemini/data-agents/conversational-analytics-api/known-limitations"
+          }
+        ]
+      },
+      {
+        "heading": "5. Python·SQL·Java로 같은 질문을 검증하기",
+        "paragraphs": [
+          "Python 실습은 외부 서비스 없이도 시작할 수 있습니다. 가상의 주문 20건을 CSV로 만들고 질문, 사람이 작성한 기준 쿼리, 예상 행 수, 예상 합계를 표로 저장합니다. 생성 쿼리와 결과를 받은 상황을 가정해 비교 함수를 작성합니다. 금액, 날짜 경계, 취소 주문 포함 여부를 각각 검사하면 단순한 문장 유사도 평가보다 구체적입니다. 이 코드는 직접 실행하기 전까지 제품 성능의 증거가 아닙니다.",
+          "SQL 실습에서는 Bigtable형 이벤트 데이터를 관계형 연습 테이블로 옮겨 동일한 집계 의도를 표현합니다. WHERE로 기간과 상태를 먼저 제한하고 GROUP BY로 고객별 건수를 계산합니다. Firestore형 문서는 중첩 필드 접근과 MQL 집계 파이프라인의 필터·그룹 단계가 SQL과 어떻게 대응하는지 도식으로 그립니다. 실제 Bigtable GoogleSQL 및 Firestore MQL 문법은 각 제품 문서에 맞춰 다시 확인합니다.",
+          "Java 실습은 클라이언트 API의 역할을 구분하는 데 적합합니다. 질문을 보내는 요청 객체와 생성 쿼리·결과·설명을 담는 응답 객체를 따로 정의합니다. API가 반환한 숫자를 화면에 보여주기 전에 사용한 데이터 소스, 실행 시각, 필터, 적용 권한을 함께 표시하도록 설계합니다. 예외 응답이나 빈 결과를 0건의 실제 관측값으로 혼동하지 않는 처리도 평가합니다."
+        ],
+        "code": "# 학습용 의사코드: 실제 서비스 호출과 측정 결과가 아닙니다\nquestion = '지난 7일 결제 완료 주문 수는?'\nexpected = {'status': 'paid', 'days': 7, 'count': 5}\nactual = {'status': 'paid', 'days': 7, 'count': 5}\nassert actual['status'] == expected['status']\nassert actual['days'] == expected['days']\nassert actual['count'] == expected['count']"
+      },
+      {
+        "heading": "6. 클라우드 운영에서는 결과뿐 아니라 비용과 지역도 본다",
+        "paragraphs": [
+          "Bigtable 개요 문서는 에이전트 생성과 대화 중 실행되는 Bigtable 쿼리에 대해 Bigtable 요금이 발생한다고 명시합니다. 미리보기 기간에는 에이전트와 대화 자체에 추가 요금이 없다고 하지만, 이를 데이터 조회가 무료라는 뜻으로 읽으면 안 됩니다. 질문을 여러 번 재시도하거나 넓은 범위를 스캔하면 데이터베이스 쿼리 비용과 지연을 함께 관찰해야 합니다.",
+          "같은 문서는 제어 영역이 전역 엔드포인트를 사용하고 실제 레코드 처리에 해당하는 데이터 영역은 지역 엔드포인트를 사용한다고 설명합니다. 따라서 클라우드 프로젝트를 설계할 때는 데이터 위치, 접근 권한, 호출 지역을 함께 검토합니다. 지역 요구사항이 있다면 서비스별 공식 문서를 확인한 뒤 결정해야 합니다.",
+          "평가표에는 질문 정확도뿐 아니라 생성 쿼리의 읽기 범위, 데이터베이스 호출 수, 실패 응답, 권한 거부, 설명과 실제 쿼리의 일치 여부를 기록합니다. 문서가 안내하듯 생성형 답변은 그럴듯하지만 사실과 다를 수 있으므로, 결과를 결제·성적·안전 등 중요한 결정에 연결하기 전에 원본 쿼리와 자료를 확인해야 합니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Docs — Bigtable locations and pricing",
+            "url": "https://docs.cloud.google.com/gemini/data-agents/conversational-analytics/bigtable"
+          }
+        ]
+      },
+      {
+        "heading": "7. 수업과 프로젝트에서 평가할 핵심 질문",
+        "paragraphs": [
+          "프로젝트 과제는 작은 합성 데이터셋으로 충분합니다. 첫 번째 질문은 단순 건수, 두 번째는 시간 필터, 세 번째는 취소 제외, 네 번째는 중첩 필드, 다섯 번째는 정의가 모호한 ‘우수 고객’으로 만듭니다. 각 질문마다 기대 쿼리의 필터·그룹 기준과 기대 결과를 사람이 먼저 작성합니다. 그런 다음 AI가 만든 쿼리를 스키마와 비교해 맞는 조건과 빠진 조건을 기록합니다.",
+          "가장 어려운 사례는 모델이 모른다고 답해야 하는 경우입니다. 주문 데이터에 고객 나이가 없는데 연령별 주문을 요청하면, 그럴듯한 숫자를 만들어서는 안 됩니다. 사용 가능한 필드가 무엇인지 묻거나 계산 불가라고 표시해야 합니다. 평가 기준에 ‘정답 수치’뿐 아니라 ‘근거 없는 답변 거절’을 넣는 이유입니다.",
+          "이번 발표의 실용적 교훈은 자연어 입력을 데이터베이스의 새 인터페이스로 다루되 생성 쿼리를 검토 가능한 산출물로 남기는 것입니다. Python의 비교 검사, SQL의 조건·집계, Java의 응답 모델, AI의 문맥 설계, 클라우드의 권한·비용 관리가 한 데이터 흐름에 연결됩니다. 결과를 다시 계산할 수 있을 때 비로소 편리한 질문 인터페이스를 신뢰할 근거가 생깁니다."
+        ]
+      }
+    ]
+  },
+  {
     "slug": "2026-12-02-oauth-redirect-fragment",
     "date": "2026-12-02",
     "tag": "OAUTH · WEB SECURITY · CLOUD",
