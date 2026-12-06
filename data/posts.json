@@ -1,5 +1,165 @@
 [
   {
+    "slug": "2026-12-07-iceberg-fine-grained-access",
+    "date": "2026-12-07",
+    "tag": "DATA SECURITY · ICEBERG · CLOUD",
+    "title": "같은 데이터 파일을 읽는데 왜 결과가 다를까? Iceberg 테이블의 행·열 권한 이해하기",
+    "excerpt": "Lakehouse runtime catalog의 Iceberg 테이블에 적용되는 세밀한 접근 제어를 통해 행 필터, 열 마스킹, 원본 파일 접근 경계를 배웁니다.",
+    "source": "Google Cloud Data Cloud 업데이트와 Lakehouse 제품 문서",
+    "sourceUrl": "https://cloud.google.com/blog/products/data-analytics/whats-new-with-google-data-cloud",
+    "references": [
+      {
+        "title": "Google Cloud Blog — What’s new with Google Data Cloud",
+        "url": "https://cloud.google.com/blog/products/data-analytics/whats-new-with-google-data-cloud"
+      },
+      {
+        "title": "Google Cloud Docs — Row-level and column-level security for Lakehouse",
+        "url": "https://docs.cloud.google.com/lakehouse/docs/fine-grained-access-control"
+      },
+      {
+        "title": "Google Cloud Docs — About the Lakehouse runtime catalog",
+        "url": "https://docs.cloud.google.com/lakehouse/docs/about-lakehouse-runtime-catalog"
+      },
+      {
+        "title": "Google Cloud Docs — Introduction to data governance in BigQuery",
+        "url": "https://docs.cloud.google.com/bigquery/docs/data-governance"
+      }
+    ],
+    "editorialVersion": 2,
+    "connection": "Python으로 역할별 기대 결과를 비교하고 SQL로 행 필터·열 마스킹 정책을 실습합니다. Java API는 사용자 권한에 맞는 질의 결과와 오류를 구분합니다. AI의 데이터 접근에는 같은 권한 검증을 적용하고, 클라우드에서는 카탈로그 정책과 원본 저장소 접근을 함께 점검합니다.",
+    "learningPoints": [
+      "행 수준 필터와 열 수준 마스킹의 차이를 설명할 수 있는가",
+      "Iceberg 파일·카탈로그·BigQuery 쿼리 경로를 구분할 수 있는가",
+      "원본 파일 직접 접근이 왜 별도 권한 경계인지 설명할 수 있는가",
+      "역할별 예상 행과 열 값을 비교 검증할 수 있는가",
+      "지원 범위와 제약을 확인해 접근 제어를 설계할 수 있는가"
+    ],
+    "projectPrompt": "가상 학생 프로젝트 주문 데이터로 관리자·팀원·외부 분석가의 세 역할을 정의하세요. 행 필터와 개인정보 마스킹 규칙을 SQL 설계로 표현하고, Python 비교표와 Java API 응답으로 역할별 기대 결과를 검증하세요. 원본 저장소 직접 접근 위험도 별도 시험 항목으로 넣으세요.",
+    "sections": [
+      {
+        "heading": "1. 최근 발표가 바꾼 것은 데이터 복사가 아니라 읽기 규칙이다",
+        "paragraphs": [
+          "Google Cloud의 2026년 12월 3일 Data Cloud 업데이트는 Lakehouse runtime catalog가 관리하는 Apache Iceberg 테이블에 대한 세밀한 접근 제어가 일반 제공 상태가 됐다고 소개했습니다. 행 수준 보안, 열 수준 보안, 동적 데이터 마스킹을 BigQuery 엔진에서 사용할 수 있다는 내용입니다. 기술 문서는 이 기능이 원본 Cloud Storage 파일을 복제하지 않고도 주체별로 보이는 행과 열 값을 제한한다고 설명합니다.",
+          "데이터를 팀마다 따로 복사하면 같은 주문이 여러 파일로 흩어지고 권한 변경 시 모든 사본을 수정해야 합니다. 대신 같은 논리 테이블에 정책을 붙이면 질의하는 사용자의 권한에 따라 결과가 달라질 수 있습니다. 이때 중요한 질문은 ‘파일이 하나인가’만이 아니라 ‘어떤 경로로 누가 파일을 읽는가’입니다.",
+          "이번 글의 대상은 모든 Iceberg 테이블이 아닙니다. Lakehouse runtime catalog가 관리하는 Apache Iceberg 테이블에 적용되는 문서화된 기능을 다룹니다. 다른 외부 테이블이나 연합 카탈로그에서도 동일한 정책이 작동한다고 일반화하지 않습니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Blog — What’s new with Google Data Cloud",
+            "url": "https://cloud.google.com/blog/products/data-analytics/whats-new-with-google-data-cloud"
+          },
+          {
+            "title": "Google Cloud Docs — Row-level and column-level security",
+            "url": "https://docs.cloud.google.com/lakehouse/docs/fine-grained-access-control"
+          }
+        ]
+      },
+      {
+        "heading": "2. 파일, 카탈로그, 쿼리 엔진을 분리해서 본다",
+        "paragraphs": [
+          "Apache Iceberg 테이블은 파일 자체와 테이블 메타데이터를 구분합니다. Lakehouse runtime catalog는 테이블의 구조와 메타데이터를 다루고, 실제 데이터 파일은 Cloud Storage에 있습니다. BigQuery가 카탈로그를 거쳐 질의할 때는 논리 테이블에 연결된 접근 정책을 적용할 수 있습니다. 그러나 사용자가 저장소 파일에 별도 권한을 갖고 직접 접근한다면 쿼리 엔진의 필터를 우회할 가능성을 따로 검토해야 합니다.",
+          "예를 들어 주문 데이터에 order_id, team_id, amount, customer_email이 있다고 가정합니다. 팀 A의 학생에게는 team_id=A인 행만 보여주고, 이메일은 가린 값으로 제공할 수 있습니다. 지도자가 전체 팀 데이터를 보더라도 이메일 원문 접근은 필요 없을 수 있습니다. 행 필터와 열 마스킹은 서로 다른 질문에 답합니다.",
+          "SQL에서 SELECT * 결과가 다르다고 데이터 파일이 변한 것은 아닙니다. 쿼리의 실행 주체와 연결된 정책이 다른 것입니다. 데이터 계보를 그릴 때 사용자→BigQuery→카탈로그의 정책→Iceberg 메타데이터→저장소 파일 순으로 표시하면 권한 경계를 찾기 쉽습니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Docs — About the Lakehouse runtime catalog",
+            "url": "https://docs.cloud.google.com/lakehouse/docs/about-lakehouse-runtime-catalog"
+          }
+        ]
+      },
+      {
+        "heading": "3. 행 필터와 열 마스킹을 비교한다",
+        "paragraphs": [
+          "행 수준 보안은 사용자가 볼 수 있는 레코드 집합을 줄입니다. 팀 A만 담당하는 분석가라면 team_id=A인 주문만 결과에 포함시키는 방식입니다. 열 수준 보안은 필드별 접근을 다룹니다. 이메일 주소처럼 민감한 필드를 전혀 읽지 못하게 하거나, 동적 데이터 마스킹으로 일부 또는 대체 값만 보이게 할 수 있습니다. 행의 존재를 제한하는 것과 열의 값을 변환하는 것은 효과가 다릅니다.",
+          "Google Cloud 기술 문서는 이 Iceberg 경로에서 행 접근 정책과 열 데이터 정책을 GoogleSQL DDL로 관리한다고 설명합니다. 테이블 참조에는 프로젝트·카탈로그·네임스페이스·테이블의 네 부분 식별자가 필요합니다. 또한 일반 BigQuery 테이블에서 사용하던 정책 태그나 데이터 거버넌스 태그를 이 경로에 그대로 적용할 수 없고, 데이터 정책을 열에 직접 연결해야 한다고 명시합니다.",
+          "실습 설계에서는 먼저 세 역할의 기대 결과를 표로 적습니다. 이후 가상 데이터로 정책을 작성해 실제 행 수와 이메일 표시 형태가 기대와 일치하는지 검사합니다. 정책이 허용한 것보다 많이 노출되면 실패입니다. 필요한 데이터가 누락된 경우도 업무 기능의 실패로 따로 기록합니다."
+        ],
+        "table": {
+          "headers": [
+            "역할",
+            "보이는 행",
+            "이메일 열"
+          ],
+          "rows": [
+            [
+              "팀 A 담당자",
+              "team_id=A",
+              "마스킹"
+            ],
+            [
+              "전체 운영 분석가",
+              "모든 팀",
+              "마스킹"
+            ],
+            [
+              "개인정보 처리 담당자",
+              "허용된 팀",
+              "승인된 경우에만 원문"
+            ]
+          ]
+        },
+        "references": [
+          {
+            "title": "Google Cloud Docs — Row-level and column-level security",
+            "url": "https://docs.cloud.google.com/lakehouse/docs/fine-grained-access-control"
+          }
+        ]
+      },
+      {
+        "heading": "4. 원본 파일 접근은 별도 경계다",
+        "paragraphs": [
+          "기술 문서에는 두 가지 카탈로그 자격 증명 모드의 중요한 차이가 나옵니다. credential vending 모드에서는 FGAC가 걸린 테이블의 임시 Cloud Storage 자격 증명을 외부 엔진이 요청할 때 제한 장치가 작동합니다. 호출 주체가 보호된 모든 열의 원문 접근과 행 전체 접근을 갖지 못하면 임시 자격 증명 발급 요청에 403 Forbidden이 반환될 수 있습니다.",
+          "반대로 end-user credentials 모드에서는 BigQuery가 실행한 질의에는 정책이 적용되지만, 사용자가 저장소 파일을 직접 읽는 경로에는 BigQuery의 행·열 정책이 적용되지 않는다고 문서가 명시합니다. 따라서 SQL 화면에서 이메일이 가려졌다는 사실만으로 파일 전체가 보호된다고 결론 내리면 안 됩니다.",
+          "이 설명을 ‘어떤 외부 엔진도 파일을 읽을 수 없다’는 보장으로 확장해서도 안 됩니다. 실제 저장소 IAM, 카탈로그 설정, 자격 증명 발급 방식이 함께 맞아야 합니다. 접근 제어 검증은 정상 SQL 질의와 직접 파일 접근 시도를 분리해 설계해야 합니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Docs — Credential vending guardrail and end-user mode",
+            "url": "https://docs.cloud.google.com/lakehouse/docs/fine-grained-access-control"
+          }
+        ]
+      },
+      {
+        "heading": "5. Python·SQL·Java 실습의 역할",
+        "paragraphs": [
+          "Python 실습에서는 데이터베이스에 접속하지 않아도 작은 합성 데이터셋으로 기대 결과를 검증할 수 있습니다. 세 팀의 주문 12건을 만들고 사용자 역할에 따라 허용 행을 걸러낸 뒤 이메일을 대체 문자열로 바꿉니다. 이 계산은 클라우드 정책 구현이 아니라 결과를 확인할 기준값입니다. 서비스에서 받은 실제 응답과 비교해 누락된 행, 추가된 행, 노출된 원문을 세 종류로 기록합니다.",
+          "SQL 실습은 WHERE와 CASE로 정책의 의미를 먼저 표현합니다. 예를 들어 team_id='A' 조건은 행 필터의 의미를, 이메일을 NULL 또는 마스킹 값으로 바꾸는 식은 열 정책의 의미를 보여 줍니다. 이것은 학습용 비교 쿼리이지 실제 CREATE ROW ACCESS POLICY 또는 CREATE DATA_POLICY 문법을 대신하지 않습니다. 제품별 DDL은 공식 예제와 네 부분 테이블 식별자를 확인한 뒤 작성합니다.",
+          "Java API 실습에서는 로그인한 사용자의 역할을 요청 파라미터로 믿지 않고 서버의 인증 정보에서 읽도록 설계합니다. API는 허용된 결과와 접근 거부를 구분하고, 감사 기록에는 사용자·정책 버전·테이블·시각을 남기되 개인정보 원문은 기록하지 않습니다. 테스트에서는 권한 없는 팀의 order_id가 응답 JSON에 한 건도 포함되지 않아야 합니다."
+        ],
+        "code": "# 학습용 의사코드: 클라우드 정책 실행 결과가 아닙니다\norders = [{'team': 'A', 'email': 'a@example.test'}, {'team': 'B', 'email': 'b@example.test'}]\nvisible = [o for o in orders if o['team'] == 'A']\nmasked = [{'team': o['team'], 'email': '***'} for o in visible]\nassert len(masked) == 1\nassert all('@' not in row['email'] for row in masked)"
+      },
+      {
+        "heading": "6. AI에게 묻기 전에 권한부터 정한다",
+        "paragraphs": [
+          "AI 분석 도구가 자연어 질문을 SQL로 바꾼다고 해도 데이터베이스 권한의 책임은 사라지지 않습니다. ‘지난달 팀별 주문’이라는 질문을 받은 에이전트가 넓은 범위의 쿼리를 만들면, 사용자의 실제 권한과 테이블 정책이 노출 범위를 제한해야 합니다. 프롬프트에 ‘다른 팀을 보여주지 마’라고 쓰는 것만으로 접근 제어를 구현했다고 볼 수 없습니다.",
+          "실습 제안으로 팀 A 역할과 전체 운영 역할에서 같은 질문을 던지고, 생성 쿼리와 반환 행을 모두 비교합니다. AI가 요약한 숫자만 확인하지 말고 SQL의 테이블, 필터, 그룹 기준을 검사합니다. 마스킹된 값에서 원문을 추론하거나 조인으로 우회하는 질문도 평가 항목에 넣습니다. 실제 운영 환경에서 이런 시험을 수행하려면 허가된 합성 데이터와 검증 계정을 사용해야 합니다.",
+          "AI가 틀린 쿼리를 제안하거나 존재하지 않는 열을 참조할 수 있다는 한계도 있습니다. 권한 통제는 쿼리 생성기와 독립적으로 적용해야 하며, 테스트의 성공 기준은 생성 문장의 자연스러움이 아니라 결과가 허용 범위 안에 있는지입니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Docs — BigQuery data governance overview",
+            "url": "https://docs.cloud.google.com/bigquery/docs/data-governance"
+          }
+        ]
+      },
+      {
+        "heading": "7. 도입 전에 확인할 제약과 평가 기준",
+        "paragraphs": [
+          "문서에는 이 기능이 연합 카탈로그나 교차 클라우드 연결의 외부 테이블에 적용되지 않는다는 제약이 있습니다. 행 정책의 필터 식에서 서브쿼리도 지원하지 않습니다. 정책을 만드는 방식 역시 일반적인 BigQuery 테이블 UI 설정과 같다고 가정해서는 안 됩니다. 작은 검증 테이블에서 필요한 DDL과 권한을 먼저 확인하는 편이 정확합니다.",
+          "평가표는 네 가지 축으로 구성할 수 있습니다. 첫째, 역할별 예상 행 수와 실제 행 수. 둘째, 민감한 열의 원문·마스킹·거부 결과. 셋째, BigQuery를 통하지 않는 파일 접근 경로의 결과. 넷째, 정책 변경 후 기존 쿼리와 API가 정상 작동하는지입니다. 하나라도 실패하면 그 역할에 배포를 허용하지 않는다는 기준을 사전에 정합니다.",
+          "같은 파일을 쓰면서 다른 결과를 내는 구조는 편리하지만, 보안은 파일의 개수만으로 결정되지 않습니다. 카탈로그의 정책, 쿼리 엔진, 저장소 자격 증명, 애플리케이션 권한이 일관되어야 합니다. 이 연결을 직접 그려 보고 작은 데이터로 검증하는 과정이 데이터 엔지니어링과 AI 서비스 양쪽에 필요한 학습입니다."
+        ],
+        "references": [
+          {
+            "title": "Google Cloud Docs — Lakehouse FGAC limitations",
+            "url": "https://docs.cloud.google.com/lakehouse/docs/fine-grained-access-control"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "slug": "2026-12-04-nosql-conversational-analytics",
     "date": "2026-12-04",
     "tag": "DATA AGENTS · NOSQL · CLOUD",
