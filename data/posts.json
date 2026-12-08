@@ -1,5 +1,174 @@
 [
   {
+    "slug": "2026-12-09-environment-schema-secrets",
+    "date": "2026-12-09",
+    "tag": "CONFIGURATION · SECRETS · AI",
+    "title": "AI에게 환경 설정은 알려주고 비밀키는 숨기려면? .env 스키마와 실행 경계",
+    "excerpt": "Varlock의 Cloudflare 합류 발표를 계기로 환경 변수의 이름·형식·값·권한을 분리하고 Python·SQL·Java·AI·클라우드 실습으로 검증합니다.",
+    "source": "Cloudflare 발표와 Varlock 공식 문서",
+    "sourceUrl": "https://blog.cloudflare.com/varlock-joins-cloudflare",
+    "references": [
+      {
+        "title": "Cloudflare Blog — Varlock is joining Cloudflare",
+        "url": "https://blog.cloudflare.com/varlock-joins-cloudflare"
+      },
+      {
+        "title": "Varlock Docs — Schema",
+        "url": "https://varlock.dev/guides/schema/"
+      },
+      {
+        "title": "Varlock Docs — Secrets management",
+        "url": "https://varlock.dev/guides/secrets/"
+      },
+      {
+        "title": "Varlock Docs — AI Tools",
+        "url": "https://varlock.dev/guides/ai-tools/"
+      },
+      {
+        "title": "Varlock Docs — Load and run",
+        "url": "https://varlock.dev/reference/cli/load-and-run/"
+      }
+    ],
+    "editorialVersion": 2,
+    "connection": "Python에서는 구성값을 검증하는 함수를, SQL에서는 설정 메타데이터 감사표를, Java에서는 시작 시 필수값 검사를 설계합니다. AI 도구에는 변수 이름·형식·설명만 제공하고 클라우드 실행 시점에 비밀값을 주입하는 권한 경계를 학습합니다.",
+    "learningPoints": [
+      "환경 변수의 스키마와 실제 값을 구분할 수 있는가",
+      "필수값·자료형·민감도 검증을 설계할 수 있는가",
+      "AI가 설정을 이해하면서 비밀값을 보지 않게 하는 경계를 설명할 수 있는가",
+      "로그 마스킹의 적용 범위와 한계를 구분할 수 있는가",
+      "개발·시험·운영 환경의 설정 오류를 재현하고 평가할 수 있는가"
+    ],
+    "projectPrompt": "가상의 웹앱에 DATABASE_URL, API_KEY, APP_ENV, PORT를 정의하고 공개 가능한 스키마와 비밀 저장소의 값을 분리하세요. Python과 Java에서 시작 전 검증, SQL에서 환경별 메타데이터 감사, AI에게는 값이 없는 설정 설명만 제공하는 실습을 설계하고 잘못된 값·누락·로그 유출 시나리오를 시험하세요.",
+    "sections": [
+      {
+        "heading": "1. 발표의 핵심은 도구 인수보다 설정의 경계다",
+        "paragraphs": [
+          "Cloudflare는 2026년 12월 2일 환경 변수와 비밀정보를 관리하는 오픈소스 도구 Varlock이 합류한다고 발표했습니다. 발표문은 Varlock을 MIT 라이선스의 공개 프로젝트로 계속 개발하고, .env.schema와 @env-spec 형식을 더 넓은 환경 설정 표준으로 발전시키려는 방향을 설명합니다. 앞으로의 통합 계획과 현재 도구에서 이미 제공하는 기능을 혼동해서는 안 됩니다.",
+          "개발 프로젝트에는 DATABASE_URL, API_KEY, APP_ENV처럼 이름은 팀 전체가 알아야 하지만 값은 일부 프로세스만 알아야 하는 설정이 있습니다. 보통 .env.example에 이름만 적고 실제 .env 파일을 따로 두지만, 값의 자료형과 필수 여부가 코드·문서·배포 설정에 흩어지기 쉽습니다. Varlock의 공식 스키마 문서는 이름, 주석, 검증 규칙, 민감도와 같은 메타데이터를 .env.schema에 두는 방식을 설명합니다.",
+          "AI 코딩 도구가 설정 파일을 읽는 상황에서는 이 구분이 더 중요합니다. 에이전트가 ‘어떤 변수가 필요한지’ 이해하는 것은 유용하지만, 실제 운영 비밀키를 대화 문맥에 넣을 필요는 없습니다. 이 글은 특정 도구의 성능을 평가하지 않고 이름·규칙·값을 나누는 설계를 학습합니다."
+        ],
+        "references": [
+          {
+            "title": "Cloudflare Blog — Varlock is joining Cloudflare",
+            "url": "https://blog.cloudflare.com/varlock-joins-cloudflare"
+          },
+          {
+            "title": "Varlock Docs — Schema",
+            "url": "https://varlock.dev/guides/schema/"
+          }
+        ]
+      },
+      {
+        "heading": "2. 스키마는 실행에 필요한 계약, 값은 제한된 자원",
+        "paragraphs": [
+          "환경 변수 스키마에는 변수 이름, 설명, 자료형, 필수 여부, 민감도, 안전한 기본값을 적을 수 있습니다. 예를 들어 PORT는 숫자이고 개발 기본값을 둘 수 있지만 API_KEY는 필수 문자열이고 공개 기본값을 넣으면 안 됩니다. 스키마 파일은 팀이 함께 검토할 수 있지만, 실제 비밀값은 별도의 안전한 저장소나 실행 환경에서 제공해야 합니다.",
+          "Varlock 문서는 .env.schema를 버전 관리에 포함할 수 있는 공유 파일로 권장합니다. 하지만 스키마 파일 자체에 비밀값을 써 넣으면 구분이 무너집니다. ‘스키마는 공개 가능’이라는 말도 파일 안에 공개 가능한 내용만 있을 때 성립합니다. 예시 주소, 사용자 이름, 기본값에 실제 접근 정보가 포함되지 않았는지 확인해야 합니다.",
+          "설정 로딩의 데이터 흐름은 스키마 읽기→환경별 값 가져오기→자료형·필수 여부 검증→프로세스에 주입→애플리케이션 시작입니다. 검증을 애플리케이션이 외부 요청을 처리하기 전에 끝내면, 누락된 값이 첫 사용자의 요청에서야 발견되는 일을 줄일 수 있습니다. 다만 스키마 검증은 키가 올바른 서비스에 접근할 권한까지 보증하지 않습니다."
+        ],
+        "references": [
+          {
+            "title": "Varlock Docs — Schema",
+            "url": "https://varlock.dev/guides/schema/"
+          }
+        ]
+      },
+      {
+        "heading": "3. 무엇을 공유하고 무엇을 숨길지 표로 정한다",
+        "paragraphs": [
+          "다음 표는 학습용 웹앱의 설정 분류 예입니다. PORT나 APP_ENV처럼 비밀이 아닌 값도 잘못 입력되면 배포가 실패할 수 있으므로 형식 검증이 필요합니다. API_KEY는 이름과 설명을 공유할 수 있지만 실제 값은 비밀로 취급합니다. DATABASE_URL은 사용자 이름과 암호가 포함될 수 있어 값 전체를 민감하게 다룹니다.",
+          "Varlock 공식 문서는 @sensitive 표시와 기본 민감도 설정으로 값의 취급을 지정할 수 있다고 설명합니다. 민감하다고 표시했다고 모든 출력 경로가 자동으로 보호된다고 단정하면 안 됩니다. 문서는 짧은 값이나 숫자 값의 치환 한계, 파일·소켓·일부 로그 전송 경로가 보호 범위 밖일 수 있음을 자세히 적고 있습니다.",
+          "실습에서 임의의 문자열을 실제 비밀처럼 사용해 로그 마스킹이 작동하는 경로와 그렇지 않은 경로를 비교할 수 있습니다. 이때 실습 문자열은 실제 서비스의 토큰이나 암호와 무관해야 합니다. 보호 기능을 검증할 때 운영 비밀값을 출력해 보는 방식은 사용하지 않습니다."
+        ],
+        "table": {
+          "headers": [
+            "설정",
+            "공유 가능한 설명",
+            "실제 값 취급"
+          ],
+          "rows": [
+            [
+              "APP_ENV",
+              "허용 환경 목록과 기본값",
+              "대체로 공개 가능한 구성"
+            ],
+            [
+              "PORT",
+              "정수 범위와 필수 여부",
+              "비밀은 아니지만 검증 필요"
+            ],
+            [
+              "DATABASE_URL",
+              "연결 목적과 형식",
+              "자격 증명 포함 가능, 제한"
+            ],
+            [
+              "API_KEY",
+              "필요한 서비스와 길이 조건",
+              "비밀 저장소에서 주입"
+            ]
+          ]
+        },
+        "references": [
+          {
+            "title": "Varlock Docs — Secrets management",
+            "url": "https://varlock.dev/guides/secrets/"
+          }
+        ]
+      },
+      {
+        "heading": "4. AI 도구에는 구조만 주고 실행 권한은 따로 준다",
+        "paragraphs": [
+          "Varlock의 AI 도구 문서는 에이전트가 .env.schema의 변수 이름, 자료형, 규칙, 설명을 보고 설정을 이해하면서 실제 비밀값은 보지 않도록 하는 사용 방식을 소개합니다. 또한 프록시 방식에서는 에이전트가 가짜 자리표시자 자격 증명으로 작업하고 네트워크 경계에서 실제 값으로 바꾸는 구성을 설명합니다. 이는 해당 기능을 올바르게 구성했을 때의 제품 동작 설명이지, 모든 AI 도구가 자동으로 안전해진다는 보장은 아닙니다.",
+          "학습용 예를 들어 ‘API_KEY가 없는 개발 환경에서 서버가 왜 시작되지 않는가’라는 질문에는 변수 이름과 필수 조건이면 충분합니다. 키의 실제 값은 진단에 필요하지 않습니다. 반대로 외부 API에 실제 요청을 보내는 작업이라면 해당 도구에 어떤 권한을 부여할지, 요청 본문과 로그에 값이 남는지 별도로 검토해야 합니다.",
+          "AI에게 보여 줄 자료는 스키마, 가상의 값, 실패 메시지의 비밀 부분을 가린 로그입니다. 모델이 ‘키를 그대로 출력해 확인해 보라’고 제안하더라도 따르지 않고, 형식 검사와 권한 확인으로 문제를 좁힙니다. 프롬프트 지침은 보안 경계를 보조할 뿐, 비밀 저장소의 접근 권한이나 네트워크 정책을 대체하지 못합니다."
+        ],
+        "references": [
+          {
+            "title": "Varlock Docs — AI Tools",
+            "url": "https://varlock.dev/guides/ai-tools/"
+          }
+        ]
+      },
+      {
+        "heading": "5. Python·SQL·Java로 설정 오류를 재현한다",
+        "paragraphs": [
+          "Python 실습에서는 os.environ에서 APP_ENV와 PORT를 읽고 허용 환경 목록, 숫자 변환, 포트 범위를 검사합니다. API_KEY는 값 자체를 출력하지 않고 존재 여부만 확인합니다. 누락, 빈 문자열, 숫자가 아닌 포트, 허용하지 않은 환경을 각각 입력해 오류 메시지가 변수 이름과 이유만 설명하는지 확인합니다. 아래 코드는 실습 설계 예시이며 실제 운영 서비스의 검증 결과가 아닙니다.",
+          "SQL 실습은 비밀값을 테이블에 저장하는 것이 아닙니다. config_contract(variable_name, environment, required, sensitive, owner) 같은 메타데이터 테이블로 환경별 요구 사항을 점검합니다. 예를 들어 운영 환경에만 필요한 변수가 개발 환경에도 필수로 표시돼 있는지, 소유자가 없는 비밀 설정이 있는지를 질의합니다. 실제 키와 비밀번호는 감사 표에 넣지 않습니다.",
+          "Java 실습에서는 애플리케이션 시작 시 System.getenv로 설정을 읽고 별도의 구성 객체로 변환합니다. 숫자 파싱 오류와 필수값 누락은 사용자 요청 처리 전에 보고하고, 로그에는 값 대신 변수 이름과 검증 결과를 남깁니다. Python과 Java 결과가 같은 설정 계약을 따르는지 비교하면 언어가 바뀌어도 운영 규칙을 일관되게 유지할 수 있습니다."
+        ],
+        "code": "# 학습용 예시: 실제 비밀값을 출력하지 않습니다\nimport os\nenv = os.getenv('APP_ENV', 'development')\nif env not in {'development', 'test', 'production'}:\n    raise ValueError('APP_ENV: 허용되지 않은 환경')\ntry:\n    port = int(os.getenv('PORT', '8080'))\nexcept ValueError as exc:\n    raise ValueError('PORT: 정수가 필요합니다') from exc\nif not 1 <= port <= 65535:\n    raise ValueError('PORT: 범위를 벗어났습니다')\nif not os.getenv('API_KEY'):\n    raise ValueError('API_KEY: 필수값이 없습니다')"
+      },
+      {
+        "heading": "6. 클라우드에서는 누가 언제 값을 받는지가 중요하다",
+        "paragraphs": [
+          "클라우드 배포에서는 빌드, 테스트, 실행 단계가 서로 다른 환경일 수 있습니다. 비밀키가 빌드에 필요한지 실행에만 필요한지 먼저 구분합니다. 실행에서만 쓰는 키를 정적 파일이나 빌드 로그에 주입하면 불필요한 노출이 생길 수 있습니다. 스키마는 저장소에, 실제 값은 환경별 비밀 저장소에 두고, 실행 주체에 필요한 읽기 권한만 부여하는 설계를 제안합니다.",
+          "개발·시험·운영 값을 같은 이름으로 관리하더라도 서로 다른 자격 증명을 사용해야 사고 범위를 줄일 수 있습니다. 운영 키를 개발자의 로컬 파일이나 AI 도구 작업공간으로 복사하지 않습니다. 키를 교체할 때는 어떤 서비스가 값을 읽는지, 언제 새 값이 반영되는지, 기존 연결이 어떻게 종료되는지 기록합니다.",
+          "Varlock 발표는 Cloudflare Secrets Store와의 향후 통합 계획을 말합니다. 따라서 앞으로의 계획을 오늘 모든 플랫폼에서 제공되는 기능으로 쓰지 않습니다. 현재 기능을 도입하려면 도구 문서, 사용 중인 런타임의 지원 범위, 권한 설정을 확인해야 합니다."
+        ],
+        "references": [
+          {
+            "title": "Cloudflare Blog — Varlock is joining Cloudflare",
+            "url": "https://blog.cloudflare.com/varlock-joins-cloudflare"
+          }
+        ]
+      },
+      {
+        "heading": "7. 검증할 기준은 시작 성공보다 유출 실패에 있다",
+        "paragraphs": [
+          "실습 평가표에는 정상값으로 시작되는지뿐 아니라 누락된 필수값에서 시작이 중단되는지, 잘못된 형식에서 명확한 오류가 나오는지, 로그와 오류 응답에 비밀값이 나타나지 않는지 포함합니다. 같은 가짜 토큰을 여러 출력 경로에 보내 보고 각각의 결과를 기록하면 마스킹의 적용 범위를 이해할 수 있습니다. 이 테스트는 합성 토큰으로만 수행합니다.",
+          "Varlock의 비밀 관리 문서는 마스킹이 정확한 문자열 일치에 의존하며 인코딩·변형된 값, 일부 파일·소켓 출력 등은 보호되지 않는다고 설명합니다. 짧은 값도 잘못된 치환이나 보호 실패를 만들 수 있습니다. 따라서 마스킹은 마지막 방어선으로 보고, 처음부터 불필요한 프로세스와 로그에 값을 전달하지 않는 설계가 필요합니다.",
+          "이 사례의 학습 핵심은 ‘설정에 대한 지식’과 ‘설정값에 대한 권한’을 분리하는 것입니다. 스키마를 공유하면 Python·Java 코드와 AI 도구가 필요한 변수를 이해할 수 있습니다. SQL 감사표와 클라우드 권한은 배포 환경의 요구 사항을 점검합니다. 실제 비밀값이 어디서 로드되고 어디로 흘러가는지 추적할 수 있어야 안전한 설정 관리가 됩니다."
+        ],
+        "references": [
+          {
+            "title": "Varlock Docs — Secrets management limitations",
+            "url": "https://varlock.dev/guides/secrets/"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "slug": "2026-12-07-iceberg-fine-grained-access",
     "date": "2026-12-07",
     "tag": "DATA SECURITY · ICEBERG · CLOUD",
