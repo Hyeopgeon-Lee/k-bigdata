@@ -1,0 +1,67 @@
+name: GEO visual verification (isolated branch)
+on:
+  push:
+    branches: [geo/visual-verification-20261217]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0 Pillow==11.3.0 'trimesh==4.11.1' 'numpy>=1.26,<3'
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/build_site.py
+      - name: Render and verify pages
+        run: |
+          mkdir -p visual-evidence
+          python -m http.server 8765 --bind 127.0.0.1 --directory _site >/tmp/geo-preview-server.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from time import sleep
+          from pathlib import Path
+          sleep(1)
+          pages = [('/', '[data-department-stat]'), ('/ai-software/', '.guide-lead'), ('/backend-software/', '.guide-lead'), ('/data-analysis/', '.guide-lead'), ('/career-portfolio/', '.guide-lead'), ('/seoul-it-college/', '.guide-lead'), ('/employment/', 'a[href*="menu=1547"]')]
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              for width in [360,390,768,1280,1440]:
+                  signatures = {}
+                  for url, selector in pages:
+                      for js in [False, True]:
+                          if js and 'ai' != 'ipsi':
+                              continue
+                          page = browser.new_page(viewport={'width': width, 'height': 900}, java_script_enabled=js)
+                          page.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1:8765/') else r.abort())
+                          page.goto('http://127.0.0.1:8765'+url, wait_until='domcontentloaded')
+                          page.wait_for_timeout(400)
+                          target = page.locator(selector)
+                          assert target.count() > 0, (url, selector)
+                          if 'ai' == 'ipsi':
+                              assert target.count() == 6
+                              assert target.filter(has_text='빅데이터소프트웨어공학과').count() == 1
+                          for i in range(target.count()):
+                              box = target.nth(i).bounding_box()
+                              assert box and box['width'] > 0 and box['height'] > 0, (url, width, i, box)
+                              assert box['x'] >= -2 and box['x']+box['width'] <= width+2, (url, width, i, box)
+                          assert page.evaluate('document.documentElement.scrollWidth') <= width+2, (url, width, 'page overflow')
+                          sig = target.first.evaluate('(e)=>{const x=getComputedStyle(e);return [x.fontSize,x.lineHeight,x.fontFamily,x.padding,x.borderRadius,x.display]}')
+                          if selector in ['.guide-lead','.dept-card']:
+                              if selector in signatures:
+                                  assert signatures[selector] == sig, (url, width, sig, signatures[selector])
+                              signatures[selector] = sig
+                          target.first.scroll_into_view_if_needed()
+                          page.screenshot(path=f'visual-evidence/{url.strip("/").replace("/","-") or "home"}-{width}-js{int(js)}.png')
+                          print('PASS',url,width,'JS',js,'style',sig, flush=True)
+                          page.close()
+              browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: geo-visual-evidence
+          path: visual-evidence/
+          retention-days: 3
