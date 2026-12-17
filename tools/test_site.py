@@ -50,6 +50,17 @@ class SiteTests(unittest.TestCase):
             self.assertNotIn('og-share-2027-susi1.png',page)
             self.assertIn(state['announcement'],page)
         self.assertEqual(len(data['rounds']),3)
+    def test_unfinished_tour_hidden_from_public_navigation(self):
+        """Keep the tour available directly without advertising it in the shared menu."""
+        for url, file, text, page in self.pages:
+            if file.relative_to(OUT).as_posix().startswith('tour/'):
+                continue
+            for menu in re.findall(r'<nav class="main-nav"[^>]*>.*?</nav>', text, re.S):
+                self.assertNotIn('href="/tour/', menu, url)
+                self.assertNotIn('3D 학과 투어', menu, url)
+                self.assertIn('href="/admission/2027/"', menu, url)
+        self.assertTrue((OUT/'tour/index.html').is_file())
+
     def test_mobile_landing_analytics_loader(self):
         """Both entry pages queue events before the external GA4 script loads."""
         loader=(OUT/'analytics-loader.js').read_text(encoding='utf-8')
