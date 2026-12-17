@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   chromium:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -32,8 +32,6 @@ jobs:
                   signatures = {}
                   for url, selector in pages:
                       for js in [False, True]:
-                          if js and 'ai' != 'ipsi':
-                              continue
                           page = browser.new_page(viewport={'width': width, 'height': 900}, java_script_enabled=js)
                           page.route('**/*', lambda r: r.continue_() if r.request.url.startswith('http://127.0.0.1:8765/') else r.abort())
                           page.goto('http://127.0.0.1:8765'+url, wait_until='domcontentloaded')
