@@ -1,0 +1,72 @@
+name: Hide 3D tour visual regression
+on:
+  push:
+    branches: [test/hide-tour-visual-20261218]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0 Pillow==11.3.0 'trimesh==4.11.1' 'numpy>=1.26,<3'
+      - run: python -m playwright install --with-deps chromium
+      - name: Build and render navigation
+        run: |
+          python tools/build_site.py
+          mkdir -p visual-evidence
+          python -m http.server 8765 --bind 127.0.0.1 --directory _site >/tmp/preview.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from time import sleep
+          sleep(1)
+          routes=['/','/admission/2027/','/employment/','/ai-software/']
+          with sync_playwright() as p:
+              browser=p.chromium.launch()
+              for w in [360,390,768,1280,1440]:
+                  style=None
+                  for route in routes:
+                      page=browser.new_page(viewport={'width':w,'height':900})
+                      page.route('**/*',lambda r:r.continue_() if r.request.url.startswith('http://127.0.0.1:8765/') else r.abort())
+                      page.goto('http://127.0.0.1:8765'+route,wait_until='domcontentloaded')
+                      nav=page.locator('.main-nav')
+                      toggle=page.locator('.menu-toggle')
+                      assert nav.count()==1
+                      assert nav.locator('a[href^="/tour/"]').count()==0
+                      assert nav.locator('a').count()==8
+                      mobile=toggle.is_visible()
+                      if mobile:
+                          toggle.click()
+                          assert toggle.get_attribute('aria-expanded')=='true'
+                      assert nav.is_visible()
+                      assert page.evaluate('document.documentElement.scrollWidth')<=w+2
+                      for link in nav.locator('a').all():
+                          box=link.bounding_box()
+                          assert box and box['width']>0 and box['height']>0
+                          assert box['x']>=-2 and box['x']+box['width']<=w+2,(route,w,box)
+                      sig=nav.locator('a').first.evaluate('(e)=>{const s=getComputedStyle(e);return [s.fontFamily,s.fontSize,s.fontWeight,s.lineHeight,s.color,s.padding,s.borderRadius]}')
+                      if style is None: style=sig
+                      assert sig==style,(route,w,sig,style)
+                      page.screenshot(path=f"visual-evidence/{route.strip('/').replace('/','-') or 'home'}-{w}.png")
+                      if mobile:
+                          page.keyboard.press('Escape')
+                          assert toggle.get_attribute('aria-expanded')=='false'
+                      print('PASS',route,w,sig,flush=True)
+                      page.close()
+              page=browser.new_page()
+              response=page.goto('http://127.0.0.1:8765/tour/',wait_until='domcontentloaded')
+              assert response.status==200
+              browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tour-nav-visual-evidence
+          path: visual-evidence/
+          retention-days: 3
