@@ -1,5 +1,159 @@
 [
   {
+    "slug": "2026-12-21-owned-site-crawl-backpressure",
+    "date": "2026-12-21",
+    "tag": "WEB CRAWLING · DATA ENGINEERING · CLOUD",
+    "title": "내 사이트 크롤링을 빠르게 하되 서버를 지키려면: 병렬 처리와 속도 조절",
+    "excerpt": "Cloudflare의 소유 사이트 크롤링 기능을 사례로 URL 발견, 동시 요청, 429·5xx 대응, 수집 품질 평가를 구체적으로 살펴봅니다.",
+    "source": "Cloudflare Browser Run 변경 공지와 /crawl 기술 문서",
+    "sourceUrl": "https://developers.cloudflare.com/changelog/post/2026-12-18-crawl-owned-zones/",
+    "references": [
+      {
+        "title": "Cloudflare Changelog — Crawl your own site faster with /crawl",
+        "url": "https://developers.cloudflare.com/changelog/post/2026-12-18-crawl-owned-zones/"
+      },
+      {
+        "title": "Cloudflare Docs — /crawl endpoint",
+        "url": "https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/"
+      },
+      {
+        "title": "Cloudflare API — Crawl websites",
+        "url": "https://developers.cloudflare.com/api/browser-run/crawl/methods/create/"
+      }
+    ],
+    "editorialVersion": 2,
+    "connection": "Python으로 크롤링 작업 상태와 재시도 규칙을 모델링하고, SQL로 URL별 결과를 저장·집계하며, Java API에서 429·5xx를 구분해 처리하는 실습을 설계합니다. AI용 문서 검색 데이터의 수집 품질과 클라우드 원본 서버의 부하를 함께 평가합니다.",
+    "learningPoints": [
+      "URL 발견과 페이지 가져오기의 차이를 설명할 수 있는가",
+      "동시 요청 수와 서버 오류·지연의 관계를 설명할 수 있는가",
+      "429 Retry-After와 5xx·타임아웃에 서로 다른 대응을 설계할 수 있는가",
+      "robots.txt와 Content Signals의 역할을 구분할 수 있는가",
+      "수집 완료율뿐 아니라 최신성·중복·출처·원본 서버 영향을 평가할 수 있는가"
+    ],
+    "projectPrompt": "본인이 관리한다고 가정한 50개 문서 사이트의 크롤링 설계를 작성하세요. 사이트맵과 링크를 통한 URL 발견, 동시 처리, 429·5xx 시 대기, robots.txt 적용, SQL 결과표, AI 검색 색인 반영 조건을 그립니다. 실제 API 호출이나 성능 측정 결과는 제시하지 말고 평가 방법과 합격 기준을 제안하세요.",
+    "sections": [
+      {
+        "heading": "1. 크롤링의 목적과 이번 변경",
+        "paragraphs": [
+          "웹 크롤링은 시작 URL에서 문서를 가져오고 새 링크를 발견하며 필요한 내용을 저장하는 반복 작업입니다. 학습 자료 검색이나 RAG용 지식베이스를 만들 때도 먼저 어떤 페이지를 수집할지 결정해야 합니다. 빠른 수집은 최신 문서를 빨리 반영할 수 있게 하지만, 요청이 한꺼번에 몰리면 원본 서버가 느려질 수 있습니다. 따라서 수집 속도와 서버의 응답 능력을 함께 설계해야 합니다.",
+          "Cloudflare는 2026년 12월 18일 Browser Run /crawl에 ownedZoneCrawl 매개변수를 추가했다고 [변경 공지](https://developers.cloudflare.com/changelog/post/2026-12-18-crawl-owned-zones/)에서 밝혔습니다. 계정이 소유한 활성 zone의 사이트를 대상으로 이 값을 true로 설정하면 해당 사이트의 robots.txt crawl-delay와 기본 요청 간격을 적용하지 않고, 한 번에 최대 열 페이지를 가져올 수 있습니다. 이것은 모든 웹사이트를 마음대로 빠르게 수집하는 기능이 아닙니다. 소유 확인이 되지 않는 시작 URL에는 사용할 수 없고, 다른 사이트를 따라간 경우에는 일반 크롤링 규칙이 적용됩니다."
+        ],
+        "references": [
+          {
+            "title": "Cloudflare change announcement",
+            "url": "https://developers.cloudflare.com/changelog/post/2026-12-18-crawl-owned-zones/"
+          },
+          {
+            "title": "Crawl technical guide",
+            "url": "https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/"
+          }
+        ]
+      },
+      {
+        "heading": "2. URL을 발견한 뒤 결과를 읽기까지의 데이터 흐름",
+        "paragraphs": [
+          "[기술 문서](https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/)에 따르면 /crawl 작업을 POST로 시작하면 즉시 job id를 받고, 그 id로 상태와 결과를 조회합니다. 기본 source=all일 때 시작 URL, 사이트맵의 URL, 페이지에서 찾은 링크 순서로 후보를 발견합니다. 발견은 곧 수집 성공을 뜻하지 않습니다. 후보는 허용 규칙과 설정을 거친 뒤 가져오거나 skipped, disallowed, errored 같은 상태로 남을 수 있습니다.",
+          "예를 들어 문서 사이트의 홈에서 50개 URL이 발견되었다고 가정합시다. 시스템은 중복 URL을 정리하고 접근 규칙을 확인한 다음 페이지를 가져옵니다. 완료된 결과에는 URL, 상태, 추출한 내용, 메타데이터가 담길 수 있습니다. 이후 Python 정제기가 본문과 제목을 추출하고 SQL 테이블에 저장하며, AI 검색 색인에는 검증된 문서만 보냅니다. 각 단계에 실패 상태를 남겨야 누락된 문서가 단순히 “검색 결과 없음”으로 보이는 일을 막을 수 있습니다.",
+          "결과가 많으면 한 번의 응답에 다 담기지 않아 cursor로 다음 페이지를 요청할 수 있습니다. 상태 조회에 필요한 작은 결과와 최종 전체 결과를 구분해야 합니다. 문서는 작업 완료 후 limit 없이 전체 결과를 가져오고, 필요하면 상태별 필터와 페이지네이션을 쓰도록 설명합니다."
+        ],
+        "references": [
+          {
+            "title": "Crawl endpoint — job lifecycle and result",
+            "url": "https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/"
+          }
+        ]
+      },
+      {
+        "heading": "3. 동시 처리 수를 높일 때 필요한 피드백",
+        "paragraphs": [
+          "소유 사이트용 크롤러는 두 개의 병렬 요청에서 시작해 원본이 정상적으로 응답하면 최대 열 개까지 늘립니다. 반대로 5xx 또는 타임아웃이 발생하면 동시에 가져오는 페이지 수를 줄이고 요청 간 대기 시간을 늘립니다. 429 응답에 Retry-After 헤더가 있으면 그 값만큼, 최대 한 시간까지 멈춥니다. 이러한 동작은 고정된 빠른 속도가 아니라 서버 응답을 보고 속도를 조절하는 피드백입니다. [공식 설명](https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/)에서 각 조건을 확인할 수 있습니다.",
+          "429는 요청이 너무 많다는 신호이고, 5xx는 원본 서버 오류를 나타냅니다. 두 경우 모두 같은 순간 재시도하면 상황이 더 나빠질 수 있습니다. 특히 Retry-After를 무시하는 재시도 루프는 원본의 제어 신호를 거스릅니다. 실습 설계에서는 요청 큐에 다음 실행 가능 시각을 저장하고, 성공·429·5xx·타임아웃마다 다른 상태 전이를 기록하는 편이 좋습니다. 이는 직접 제안하는 설계이며 특정 서비스의 내부 구현을 재현했다는 주장은 아닙니다."
+        ],
+        "table": {
+          "headers": [
+            "응답",
+            "뜻",
+            "실습에서 제안하는 조치"
+          ],
+          "rows": [
+            [
+              "2xx",
+              "페이지를 가져옴",
+              "내용 검증 후 저장"
+            ],
+            [
+              "429 + Retry-After",
+              "속도 제한",
+              "명시된 시간까지 대기"
+            ],
+            [
+              "5xx",
+              "원본 서버 오류",
+              "동시성 낮추고 재시도 한도 기록"
+            ],
+            [
+              "타임아웃",
+              "응답 완료 실패",
+              "대기 후 제한된 횟수만 재시도"
+            ]
+          ]
+        },
+        "references": [
+          {
+            "title": "Crawl endpoint — owned zone behavior",
+            "url": "https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/"
+          }
+        ]
+      },
+      {
+        "heading": "4. 소유권이 있어도 접근 규칙은 남는다",
+        "paragraphs": [
+          "ownedZoneCrawl은 crawl-delay만 건너뜁니다. robots.txt의 Allow·Disallow와 Content Signals는 여전히 적용되고, 계정의 사용 한도도 그대로입니다. 소유한 사이트여도 WAF나 Bot Management 규칙은 크롤러를 차단할 수 있습니다. 따라서 “내 사이트니까 모든 페이지를 강제로 읽을 수 있다”는 해석은 틀립니다. 시작 호스트가 계정의 활성 zone이 아니면 문서상 400 오류가 나며, 소유 확인 자체가 불가능하면 503과 Retry-After가 반환될 수 있습니다.",
+          "자기 사이트에 대한 요청은 일반 User-Agent와 다른 owned-zone 식별 문자열을 사용합니다. 로그에서 이 요청을 따로 집계하면 크롤링이 실제 방문자 트래픽과 얼마나 겹치는지 관찰할 수 있습니다. 다만 User-Agent 문자열만으로 보안 예외를 넓게 허용하면 위조 가능성과 규칙 누락을 검토해야 합니다. 공식 문서는 정확히 일치하는 User-Agent 규칙이 새로운 문자열과 매치되지 않을 수 있다고 설명하며, 제품의 bot detection ID를 제시합니다.",
+          "또한 외부 도메인이나 리디렉션 대상은 각각 소유 여부를 확인합니다. URL을 따라갔다는 이유만으로 소유 사이트의 빠른 수집 권한이 다른 웹사이트로 전파되지 않습니다. 이 경계는 외부 콘텐츠를 AI 학습 자료로 가져올 때 특히 중요합니다."
+        ],
+        "references": [
+          {
+            "title": "Crawl endpoint — permissions and crawler behavior",
+            "url": "https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/"
+          },
+          {
+            "title": "Crawl API reference",
+            "url": "https://developers.cloudflare.com/api/browser-run/crawl/methods/create/"
+          }
+        ]
+      },
+      {
+        "heading": "5. 수집 요청을 읽는 작은 예",
+        "paragraphs": [
+          "다음 JSON은 공식 문서의 매개변수 형태를 바탕으로 한 설계 예시입니다. 실제 호출하려면 Cloudflare 계정, 해당 zone, 적절한 API 토큰과 사용 한도를 확인해야 합니다. limit=50은 수집할 최대 URL 수를 정하려는 실습 값이며 50개가 반드시 성공한다는 뜻은 아닙니다. 시작 URL과 수집 범위를 좁게 정할수록 예상하지 못한 페이지를 읽을 위험을 줄일 수 있습니다.",
+          "페이지 내용이 초기 HTML에 모두 있으면 render=false로 자바스크립트 실행 없이 가져올 수 있고, 브라우저에서 본문이 구성되면 render=true가 필요할 수 있습니다. [기술 문서](https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/)는 두 모드의 차이와 과금 방식도 설명합니다. 수집 목적에 따라 formats와 source를 정하고, includePatterns·excludePatterns로 경로를 제한하세요. 제외 규칙이 포함 규칙보다 우선한다는 점은 실습에서 반드시 확인할 부분입니다."
+        ],
+        "code": "// 설계 예시: 실제 API 요청을 실행한 결과가 아님\n{\n  \"url\": \"https://www.example.com/docs/\",\n  \"ownedZoneCrawl\": true,\n  \"limit\": 50,\n  \"source\": \"sitemaps\",\n  \"render\": false\n}",
+        "references": [
+          {
+            "title": "Crawl endpoint — options and examples",
+            "url": "https://developers.cloudflare.com/browser-run/quick-actions/crawl-endpoint/"
+          }
+        ]
+      },
+      {
+        "heading": "6. Python·SQL·Java로 상태와 품질 측정하기",
+        "paragraphs": [
+          "Python 실습에서는 job id와 URL별 상태를 받아 queued → completed 또는 disallowed·skipped·errored로 분류하는 작은 프로그램을 설계해 보세요. 결과가 10MB를 넘으면 cursor가 올 수 있으므로 첫 페이지만 읽고 전체 완료라고 판단하지 않도록 합니다. SQL에는 job_id, url, status, http_status, fetched_at, content_hash 같은 열을 두고 URL별 최신 성공본과 중복 콘텐츠를 조회할 수 있습니다. 이 열 구성은 실습 제안이지 Cloudflare가 요구하는 스키마가 아닙니다.",
+          "Java API 실습에서는 429의 Retry-After를 파싱해 다음 실행 시각을 계산하고 5xx와 타임아웃에 재시도 횟수 상한을 두는 정책을 작성해 보세요. 원본 서버 로그의 5xx 비율과 응답 시간도 같은 기간에 확인하면 크롤러 결과만 볼 때 놓치는 영향을 발견할 수 있습니다. 수집 완료율, 금지 URL 접근 건수, 중복률, 문서 최신성, 원본 오류율을 함께 평가해야 속도 개선이 실제로 도움이 되었는지 판단할 수 있습니다."
+        ]
+      },
+      {
+        "heading": "7. AI 검색에 연결할 때의 한계와 평가",
+        "paragraphs": [
+          "수집된 문서가 곧 정확한 AI 답변이 되는 것은 아닙니다. 페이지에 예전 문서와 최신 문서가 같이 있거나 메뉴·광고가 본문에 섞이면 검색 결과의 질이 낮아질 수 있습니다. AI 검색 프로젝트에서는 문서 URL과 갱신 시각을 저장하고, 본문 정제 후 사람이 준비한 질문에 대해 올바른 문서를 찾는지 평가하세요. 검색이 실패했을 때 원인이 크롤링 누락, 내용 추출, 색인, 검색 순위 중 어디인지 구분할 수 있어야 개선이 가능합니다.",
+          "실습 평가 기준으로는 ① 수집 범위와 소유권 조건을 설명했는지, ② 429·5xx 대응을 다르게 설계했는지, ③ disallowed·skipped·errored를 성공으로 세지 않았는지, ④ 출처 URL과 갱신 시각을 보존했는지, ⑤ 원본 서버 부하와 검색 품질을 함께 점검했는지를 제안합니다. 실제 크롤링을 수행하거나 성능을 측정했다고 주장하지 않는 설계 과제입니다. 속도는 목표가 아니라 최신 자료를 안정적으로 제공하기 위한 수단입니다."
+        ]
+      }
+    ]
+  },
+  {
     "slug": "2026-12-18-graphql-deprecation-warnings",
     "date": "2026-12-18",
     "tag": "API · GRAPHQL · DATA ENGINEERING",
