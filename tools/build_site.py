@@ -38,6 +38,8 @@ EXCLUDED = {".git", ".github", ".idea", "_site", "tools", "data", "reports"}
 STATIC_PAGES = (
     ("", "index.html"),
     ("tour/", "tour/index.html"),
+    ("tour/room-8316.html", "tour/room-8316.html"),
+    ("tour/room-8320.html", "tour/room-8320.html"),
     ("tour/room-8318.html", "tour/room-8318.html"),
     ("tour/room-8319.html", "tour/room-8319.html"),
     ("ai-software/", "ai-software/index.html"),

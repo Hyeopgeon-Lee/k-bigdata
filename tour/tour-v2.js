@@ -1,11 +1,14 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {buildVideoWorld} from './world-v2.js';
+import {LAB_IDS, loadLabLayout, labCenter, labObstacles, collides, doorAt, approach, nearestDoor, labPath} from './lab-navigation.mjs';
 const $=id=>document.getElementById(id);
 const viewport=$('viewport'),loader=$('loader'),intro=$('intro'),map=$('map-panel');
 const dialog=$('detail-dialog'),help=$('help-dialog'),toastEl=$('toast');
 let renderer,camera,world,clock,started=false,yaw=0,pitch=0,dragging=false,pointerId=null,dragDistance=0;
-let route=[],routeIndex=0,routeNext=null,activeRoom='elevator',nearDoor=null,toastTimer;
+let route=[],routeIndex=0,routeNext=[],activeRoom='elevator',nearDoor=null,toastTimer,chainTimer;
+let labs,labBoxes;
+const labScreens=new Map();
 const held=new Set();const stick={x:0,y:0,id:null};
 const coarse=matchMedia('(pointer:coarse)').matches;
 const focus={elevator:[-1.80,5.4],lobby:[2.0,1.0],corridor:[10.18,21.0],'8316':[5.4,22.2],'8317':[16.8,37.8]};
@@ -22,7 +25,7 @@ function start(chain=false){
    started=true;intro.classList.add('hidden');document.body.classList.add('touring');
    world.elevator();status('엘리베이터가 열립니다. 정면은 8303호 교수실, 오른쪽으로는 실습실 복도가 이어집니다.',6400);
  }
- if(chain)setTimeout(()=>guide('8316','8317'),1400);
+ if(chain)setTimeout(()=>guide('8316',['8320','8317']),1400);
 }
 function updateHUD(){
  const zone=world.region(camera.position.x,camera.position.z);
@@ -37,10 +40,10 @@ function updateHUD(){
    '8317':['8317호 · 휴게실','곡선형 벤치·노란 의자·75인치 TV · 학생 휴식 공간'],
    '8318':['8318호 · 회의실','10명 회의 · 프로젝터·전동스크린'],
    '8319':['8319호 · 회의실','10명 회의 · 매립형 화이트보드'],
-   '8320':['8320호 · 인공지능실습실','30명 수용 · AI 교육 공간']
+   '8320':['8320호 · 인공지능실습실','학생 PC 30대 · 3열×5줄 · 교수자 PC 전면 왼쪽']
   }[loc]||['본관 3층','학과 시설을 둘러보세요.'];
   $('location-name').textContent=labels[0];$('location-desc').textContent=labels[1];
-  if(started && (loc==='8316'||loc==='8317'))status(labels[0]+'에 도착했습니다.',2200);
+  if(started && (LAB_IDS.includes(loc)||loc==='8317'))status(labels[0]+'에 도착했습니다.',2200);
  }
  const pin=$('map-pin');
  const x=camera.position.x,z=camera.position.z;
@@ -50,19 +53,22 @@ function updateHUD(){
 }
 function openDoorsFor(destination){
  world.elevator();
- if(destination==='8316'){world.open('lab-front');world.open('lab-rear');}
+ if(labs[destination])for(const d of labs[destination].doors)world.open(d.id);
  if(destination==='8317')world.open('lounge');
  if(destination==='8318')world.open('room-8318');
  if(destination==='8319')world.open('room-8319');
 }
-function clearRoute(){route=[];routeIndex=0;routeNext=null;$('btn-tour').textContent='자동 투어';}
+function clearRoute(){clearTimeout(chainTimer);route=[];routeIndex=0;routeNext=[];$('btn-tour').textContent='자동 투어';}
 function waypoint(x,z){return new T.Vector3(x,1.64,z);}
 function routeFromNow(destination){
  const zone=world.region(camera.position.x,camera.position.z);
- const waypoints=[];
- if(zone==='8316'){
-   world.open('lab-front');
-   waypoints.push(waypoint(7.56,21.35),waypoint(9.5,21.35),waypoint(10.18,21.35));
+ const waypoints=[];let exitZ;
+ if(labs[zone]){
+   const r=labs[zone],d=nearestDoor(r,camera.position.z),target=approach(r,d);
+   const path=labPath(r,[camera.position.x,camera.position.z],target);
+   if(!path)return null;
+   world.open(d.id);exitZ=d.z;
+   waypoints.push(...path.map(([x,z])=>waypoint(x,z)),waypoint(10.18,d.z));
  }else if(zone==='8317'){
    world.open('lounge');
    waypoints.push(waypoint(13.1,37.8),waypoint(10.18,37.8));
@@ -79,10 +85,11 @@ function routeFromNow(destination){
  }else{
    waypoints.push(waypoint(10.18,camera.position.z));
  }
- const corridorZ=(zone==='8316')?21.35:(zone==='8317'?37.8:(zone==='8318'?31.25:(zone==='8319'?27.25:Math.max(.65,camera.position.z))));
- if(destination==='8316'){
-   if(corridorZ!==21.35)waypoints.push(waypoint(10.18,21.35));
-   waypoints.push(waypoint(9.7,21.35),waypoint(8.0,21.35),waypoint(6.35,21.35),waypoint(5.1,22.0));
+ const corridorZ=exitZ??(zone==='8317'?37.8:(zone==='8318'?31.25:(zone==='8319'?27.25:Math.max(.65,camera.position.z))));
+ if(labs[destination]){
+   const r=labs[destination],d=r.doors[0],entry=approach(r,d);
+   if(corridorZ!==d.z)waypoints.push(waypoint(10.18,d.z));
+   waypoints.push(waypoint(...entry));
  }else if(destination==='8317'){
    if(corridorZ!==37.8)waypoints.push(waypoint(10.18,37.8));
    waypoints.push(waypoint(11.1,37.8),waypoint(13.4,37.8),waypoint(16.2,37.8));
@@ -98,23 +105,28 @@ function routeFromNow(destination){
  }
  return waypoints;
 }
-function guide(dest='8316',then=null) {
- start();openDoorsFor(dest);
- route=routeFromNow(dest);routeIndex=0;routeNext=then;
+function guide(dest='8316',then=[]) {
+ start();clearRoute();openDoorsFor(dest);
+ const planned=routeFromNow(dest);
+ if(!planned){status('현재 위치에서 이동 경로를 찾지 못했습니다. 통로로 이동한 뒤 다시 시도해 주세요.');return;}
+ route=planned;routeIndex=0;routeNext=Array.isArray(then)?then:[then].filter(Boolean);
  map.classList.remove('open');
  $('btn-tour').textContent='자동 안내 중단';
- status(dest==='8316'?'8316호 실습실로 이동합니다.':dest==='8317'?'8317호 휴게실로 이동합니다.':dest==='8318'?'8318호 회의실로 이동합니다.':dest==='8319'?'8319호 회의실로 이동합니다.':'엘리베이터로 돌아갑니다.');
+ status(labs[dest]?dest+'호 '+labs[dest].name+'로 이동합니다.':dest==='8317'?'8317호 휴게실로 이동합니다.':dest==='8318'?'8318호 회의실로 이동합니다.':dest==='8319'?'8319호 회의실로 이동합니다.':'엘리베이터로 돌아갑니다.');
 }
 function updateRoute(dt){
  if(!route.length)return;
  const target=route[routeIndex];
- if(!target){const next=routeNext;clearRoute();if(next){setTimeout(()=>guide(next),1000);}else status('목적지에 도착했습니다. 자유롭게 둘러보세요.');return;}
+ if(!target){const next=routeNext;clearRoute();if(next.length){chainTimer=setTimeout(()=>guide(next[0],next.slice(1)),1000);}else status('목적지에 도착했습니다. 자유롭게 둘러보세요.');return;}
  const dx=target.x-camera.position.x,dz=target.z-camera.position.z;
  const distance=Math.hypot(dx,dz);
- if(distance<.19){routeIndex++;return;}
+ if(distance<.04){routeIndex++;return;}
  const step=Math.min(distance,dt*4.3);
  const ux=dx/distance,uz=dz/distance;
- camera.position.x+=ux*step;camera.position.z+=uz*step;
+ const nextX=camera.position.x+ux*step,nextZ=camera.position.z+uz*step;
+ const oldRegion=world.region(camera.position.x,camera.position.z),nextRegion=world.region(nextX,nextZ);
+ if((labs[oldRegion]||labs[nextRegion])&&!canMove(nextX,nextZ,camera.position.x,camera.position.z))return;
+ camera.position.x=nextX;camera.position.z=nextZ;
  const desired=Math.atan2(-ux,-uz);
  yaw+=Math.atan2(Math.sin(desired-yaw),Math.cos(desired-yaw))*Math.min(1,dt*5);
  pitch+=(0-pitch)*Math.min(1,dt*4);
@@ -122,19 +134,20 @@ function updateRoute(dt){
 function canMove(nx,nz,px,pz){
  const old=world.region(px,pz),next=world.region(nx,nz);
  if(next==='outside')return false;
+ if(labs[next]&&collides(labs[next],nx,nz,.17,labBoxes[next]))return false;
  if(next===old)return true;
  // Doors gate transitions. Unentered rooms may not be crossed until their door opens.
  const pair=new Set([old,next]);
  if(pair.has('elevator')&&pair.has('lobby'))return world.doors.elevator.open>.80 && nx>-3.90&&nx<.27;
- if(pair.has('8316')&&pair.has('corridor')){
-   const doorZ=Math.abs(nz-21.35)<.68?'lab-front':Math.abs(nz-34.3)<.68?'lab-rear':null;
-   return doorZ && world.doors[doorZ].open>.72;
+ for(const id of LAB_IDS)if(pair.has(id)&&pair.has('corridor')){
+   const d=doorAt(labs[id],nz);
+   return !!d&&world.doors[d.id].open>.72;
  }
  if(pair.has('8317')&&pair.has('corridor'))return world.doors.lounge.open>.72&&Math.abs(nz-37.8)<1.19;
   if(pair.has('8318')&&pair.has('corridor'))return world.doors['room-8318'].open>.72&&Math.abs(nz-31.25)<.68;
  if(pair.has('8319')&&pair.has('corridor'))return world.doors['room-8319'].open>.72&&Math.abs(nz-27.25)<.68;
  if(pair.has('lobby')&&pair.has('corridor'))return true;
- // Meeting rooms and 8320 are visible through glazing but not fully implemented in this release.
+ // Other rooms are not accessible in this release.
  return false;
 }
 function walk(dt){
@@ -162,7 +175,7 @@ function nearest(){
 }
 function action(){
  if(nearDoor){world.open(nearDoor.id);status('출입문이 열렸습니다. 안으로 이동해 보세요.',1500);return;}
- if(activeRoom==='8316')details('8316호 빅데이터실습실','30석의 PC 실습실로, 2인용 책상 15개를 3열×5줄로 배치했습니다. 전면에는 전동 스크린과 벽면 매립형 도자기 화이트보드가 있습니다.','ROOM 8316');
+ if(labs[activeRoom])details(activeRoom+'호 '+labs[activeRoom].name,'30석의 PC 실습실입니다. 2인용 책상 15개, 교수자 PC, 전동 스크린·매립형 화이트보드, 후면 회의탁자와 교재 책장을 확인할 수 있습니다.','ROOM '+activeRoom,'detail','/tour/room-'+activeRoom+'.html');
  if(activeRoom==='8319')details('8319호 회의실','8318호와 같은 디자인의 10인용 타원형 원목 회의탁자·의자 10개·매립형 필기 화이트보드를 갖춘 회의실입니다. 8319호에는 빔프로젝터와 전동 스크린이 없습니다.','ROOM 8319');
   if(activeRoom==='8318')details('8318호 회의실','10인용 타원형 원목 회의탁자(4+4+1+1)와 대형 매립형 화이트보드, 천장 빔프로젝터 및 전동 스크린이 설치되는 공간입니다. 가구 배치는 계획 시안입니다.','ROOM 8318');
   if(activeRoom==='8317')details('8317호 휴게실','학생이 노트북을 사용하거나 쉬는 공간입니다. 곡선 벽면의 매립 좌석 아래 콘센트, 노란 의자, 75인치 스탠드 스마트 TV, 냉장고·전자레인지가 있습니다.','ROOM 8317');
@@ -190,7 +203,11 @@ function clickPoint(e) {
  const item=hits[0].object.userData.interactive;
  if(!item)return;
  if(item.kind==='door'){world.open(item.doorId);status('출입문이 열렸습니다.',1500)}
-  else if(item.kind==='screen-toggle'){
+  else if(item.kind==='lab-screen'){
+    const screen=labScreens.get(item.room);
+    if(!screen){status('실습실 3D 모델이 아직 로딩 중입니다.',1600);return;}
+    screen.set(!screen.down);status(item.room+'호 전동 스크린을 '+(screen.down?'내렸습니다.':'올렸습니다.'),2200);
+  }else if(item.kind==='screen-toggle'){
     if(window.room8318ModelLoaded && typeof window.toggle8318Screen==='function'){
        window.toggle8318Screen();
        status(window.room8318ScreenDown?'8318호 전동 스크린을 내렸습니다.':'8318호 전동 스크린을 올렸습니다.',2200);
@@ -246,7 +263,7 @@ function events(){
  $('btn-reset').addEventListener('click',()=>{
     clearRoute();camera.position.set(-1.8,1.64,5.43);yaw=0;pitch=0;world.elevator();updateHUD();status('엘리베이터에서 다시 시작합니다.');
  });
- $('btn-tour').addEventListener('click',()=>route.length?clearRoute():guide('8316','8317'));
+ $('btn-tour').addEventListener('click',()=>route.length?clearRoute():guide('8316',['8320','8317']));
  document.querySelectorAll('[data-dest]').forEach(el=>el.addEventListener('click',()=>guide(el.dataset.dest)));
  $('btn-mobile-action').addEventListener('click',action);
  viewport.addEventListener('pointerdown',captureStart);
@@ -256,6 +273,7 @@ function events(){
  window.addEventListener('keydown',e=>{
    if(e.code==='Escape'){clearRoute();return;}
    if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code) && !dialog.open&&!help.open)e.preventDefault();
+   if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)&&started&&!dialog.open&&!help.open)clearRoute();
    held.add(e.code);
    if(e.code==='KeyE' && started&&!dialog.open&&!help.open)action();
  });
@@ -278,8 +296,9 @@ function render(){
  world.update(dt);renderer.render(world.scene,camera);
  requestAnimationFrame(render);
 }
-function init(){
+async function init(){
  try{
+   labs=await loadLabLayout();labBoxes=Object.fromEntries(LAB_IDS.map(id=>[id,labObstacles(labs[id])]));
    renderer=new T.WebGLRenderer({antialias:!coarse,alpha:false,powerPreference:'high-performance'});
    renderer.outputColorSpace=T.SRGBColorSpace;
    renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.6;
@@ -289,10 +308,27 @@ function init(){
    camera=new T.PerspectiveCamera(coarse?74:67,innerWidth/innerHeight,.075,120);
    camera.position.set(-1.8,1.64,5.43);
    yaw=0;pitch=0;clock=new T.Clock();
-   world=buildVideoWorld(T);
+   world=buildVideoWorld(T,labs);
    // Load authored independent GLB asset. Entrance at local x=-4.95 maps
    // to world x=12.03. Its exterior, furniture and lighting are in the file.
    const roomLoader=new GLTFLoader();
+   for(const id of LAB_IDS)roomLoader.load('/tour/models/room-'+id+'.glb',gltf=>{
+     const room=gltf.scene,[x,z]=labCenter(labs[id]);
+     room.name='ROOM_'+id+'_IMPORTED_GLB';room.position.set(x,0,z);
+     const screenParts=[id+'_projection_screen_screen',id+'_projection_bar_metal'].map(n=>room.getObjectByName(n));
+     if(screenParts.some(n=>!n)){console.error('Invalid lab GLB screen nodes',id);status(id+'호 모델 일부를 불러오지 못했습니다.',5000);return;}
+     const screen={down:false,set(down){this.down=down;screenParts.forEach(n=>{n.visible=down});}};
+     screen.set(false);labScreens.set(id,screen);
+     room.traverse(n=>{if(n.isMesh){n.castShadow=false;n.receiveShadow=true}});
+     world.scene.add(room);
+     // Remove only this room's duplicate placeholder meshes after GLB success.
+     const fallback=world.labFallbacks[id];fallback.traverse(n=>{if(n.isMesh)n.geometry.dispose()});fallback.removeFromParent();
+     window['room'+id+'ModelLoaded']=true;
+   },undefined,error=>{
+     console.error(id+' GLB loading failed',error);
+     window['room'+id+'ModelLoaded']=false;status(id+'호 상세 모델을 불러오지 못해 기본 모델을 표시합니다.',5000);
+   });
+
    roomLoader.load('/tour/models/room-8317.glb',
      (gltf)=>{
        const room=gltf.scene;
@@ -354,7 +390,7 @@ function init(){
       });
    events();updateHUD();
    const params=new URLSearchParams(location.search);
-   if(['8316','8317','8318','8319'].includes(params.get('room')))setTimeout(()=>guide(params.get('room')),1100);
+   if(['8316','8317','8318','8319','8320'].includes(params.get('room')))setTimeout(()=>guide(params.get('room')),1100);
    window.tourReady=true;loader.classList.add('gone');setTimeout(()=>loader.remove(),750);
    requestAnimationFrame(render);
  }catch(err){fail(err)}
