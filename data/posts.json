@@ -1,5 +1,150 @@
 [
   {
+    "slug": "2026-12-23-ai-gateway-scoped-tokens",
+    "date": "2026-12-23",
+    "tag": "AI · API SECURITY · CLOUD",
+    "title": "AI API 키 하나가 모든 서비스를 열지 않게 하려면: 게이트웨이별 권한 설계",
+    "excerpt": "Cloudflare AI Gateway의 게이트웨이별 토큰을 사례로 Run·Read·Write 권한, 요청 흐름, 실패 테스트와 운영 경계를 배웁니다.",
+    "source": "Cloudflare AI Gateway 변경 공지와 인증 기술 문서",
+    "sourceUrl": "https://developers.cloudflare.com/changelog/post/2026-12-18-gateway-scoped-tokens/",
+    "references": [
+      {
+        "title": "Cloudflare Changelog — Gateway-scoped tokens",
+        "url": "https://developers.cloudflare.com/changelog/post/2026-12-18-gateway-scoped-tokens/"
+      },
+      {
+        "title": "Cloudflare Docs — Authenticated Gateway",
+        "url": "https://developers.cloudflare.com/ai-gateway/configuration/authentication/"
+      },
+      {
+        "title": "Cloudflare Docs — Account API tokens",
+        "url": "https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/"
+      }
+    ],
+    "editorialVersion": 2,
+    "connection": "Python으로 토큰·게이트웨이 권한 행렬을 검사하고, SQL로 호출 로그를 집계하며, Java 백엔드에서 헤더와 오류 처리를 설계합니다. AI 기능이 여러 서비스로 늘어날 때 클라우드의 자격 증명 범위를 분리하고 실패 테스트로 검증하는 연습입니다.",
+    "learningPoints": [
+      "AI Gateway와 모델 제공자 사이의 요청 흐름을 설명할 수 있는가",
+      "Run·Read·Write 권한의 차이와 비중첩성을 설명할 수 있는가",
+      "계정 전체 토큰과 특정 게이트웨이 토큰의 접근 범위를 비교할 수 있는가",
+      "REST 요청에서 토큰과 cf-aig-gateway-id가 함께 필요한 이유를 설명할 수 있는가",
+      "허용·거부 테스트와 로그 점검으로 권한 경계를 검증할 수 있는가"
+    ],
+    "projectPrompt": "가상의 수업 Q&A 서비스와 이미지 설명 서비스를 두 AI Gateway로 분리하세요. 각 서비스의 실행 토큰, 운영자의 로그 조회 토큰, 설정 변경 토큰을 권한 행렬로 설계합니다. Python 검사 코드, SQL 감사 질의, Java 호출 예시, 잘못된 게이트웨이·누락 헤더·삭제 후 재생성 시나리오의 예상 결과를 제시하세요. 실제 Cloudflare 계정에서 검증한 결과처럼 쓰지 마세요.",
+    "sections": [
+      {
+        "heading": "1. 서비스가 늘면 토큰의 범위가 문제다",
+        "paragraphs": [
+          "AI 기능을 하나만 만들 때는 모델 호출용 자격 증명 하나로도 시작하기 쉽습니다. 그러나 Q&A, 이미지 설명, 운영자 실험을 각각 다른 서비스로 운영한다면 어느 코드가 어느 AI 게이트웨이를 사용할 수 있는지 구분해야 합니다. 토큰이 노출되었을 때 가능한 호출 범위와 로그 열람 범위가 넓으면 사고의 영향을 파악하기도 어렵습니다. 여기서 토큰은 사용자를 식별하는 글자열인 동시에 허용된 작업과 자원을 표현하는 권한 수단입니다.",
+          "Cloudflare는 2026년 12월 18일 [변경 공지](https://developers.cloudflare.com/changelog/post/2026-12-18-gateway-scoped-tokens/)에서 AI Gateway API 토큰을 선택한 게이트웨이에만 묶을 수 있다고 발표했습니다. 기존 계정 범위 AI Gateway 권한은 계정의 모든 게이트웨이에 적용될 수 있었고, 새 Specified AI Gateways 범위는 팀·애플리케이션·테넌트별 경계를 만들 수 있습니다. 이 글은 Cloudflare의 새 기능을 구체적 사례로 삼지만, 최소 권한이라는 일반 원리도 함께 살펴봅니다."
+        ],
+        "references": [
+          {
+            "title": "Cloudflare change announcement",
+            "url": "https://developers.cloudflare.com/changelog/post/2026-12-18-gateway-scoped-tokens/"
+          }
+        ]
+      },
+      {
+        "heading": "2. 호출은 어떤 경계를 지나가는가",
+        "paragraphs": [
+          "가상의 학습 Q&A 서비스를 예로 들어 보겠습니다. 학생 브라우저가 Java 백엔드에 질문을 보내면 백엔드는 자신의 토큰을 붙여 AI Gateway REST API로 요청합니다. 게이트웨이는 지정된 모델 제공자 쪽으로 요청을 보낸 뒤 응답을 되돌립니다. 서버는 응답을 정리해 학생에게 보여줍니다. 브라우저에 서버 토큰을 넣으면 사용자가 그 값을 볼 수 있으므로, 토큰은 서버 측 비밀정보로 다루는 설계를 제안합니다.",
+          "이 흐름에서 “누가 요청했는가”, “어느 게이트웨이를 사용할 수 있는가”, “어떤 동작을 할 수 있는가”는 별개 질문입니다. 토큰이 유효해도 지정한 게이트웨이가 범위 밖이면 호출을 허용하지 않아야 합니다. 게이트웨이 권한을 얻었다고 해서 애플리케이션 사용자의 역할 검사까지 해결되는 것도 아닙니다. 백엔드는 학생 요청의 인증·사용량 제한을 따로 관리하고, 게이트웨이는 백엔드의 AI 호출 권한을 확인하도록 경계를 나눕니다."
+        ]
+      },
+      {
+        "heading": "3. Run, Read, Write는 서로 대신하지 않는다",
+        "paragraphs": [
+          "[인증 문서](https://developers.cloudflare.com/ai-gateway/configuration/authentication/)는 Individual AI Gateway Run이 선택된 게이트웨이에서 추론 실행을 허용하고, Read가 설정·로그와 저장된 제공자 키를 볼 수 있으며, Write가 설정 변경과 삭제까지 허용한다고 설명합니다. 이 권한들은 서로 포함 관계가 아닙니다. Write만으로 추론할 수 없고 Run만으로 로그를 읽을 수 없습니다. 실행 서비스에 Read나 Write를 무심코 붙이면 모델 호출에 필요 없는 민감한 정보 접근을 열 수 있습니다.",
+          "특히 Read와 Write의 범위를 이름만 보고 과소평가하기 쉽습니다. 로그에는 요청·응답 본문이 포함될 수 있고 제공자 키를 다루는 설정도 보입니다. 실습에서는 실제 개인정보를 넣지 않더라도, 운영 로그가 질문 내용이나 내부 자료를 담을 수 있다는 전제로 권한을 설계해야 합니다. 설정 변경 작업이 필요한 배포 자동화에는 별도 토큰을 주고, 학생 요청을 처리하는 서버에는 Run만 주는 구성이 출발점입니다."
+        ],
+        "table": {
+          "headers": [
+            "역할",
+            "필요한 권한 예",
+            "허용할 작업",
+            "피할 권한"
+          ],
+          "rows": [
+            [
+              "Q&A 백엔드",
+              "특정 게이트웨이 Run",
+              "모델 요청",
+              "Read·Write"
+            ],
+            [
+              "감사 담당",
+              "특정 게이트웨이 Read",
+              "로그·설정 확인",
+              "Run·Write"
+            ],
+            [
+              "설정 배포",
+              "특정 게이트웨이 Write",
+              "설정 변경",
+              "불필요한 Run"
+            ]
+          ]
+        },
+        "references": [
+          {
+            "title": "Authenticated Gateway — permissions",
+            "url": "https://developers.cloudflare.com/ai-gateway/configuration/authentication/"
+          }
+        ]
+      },
+      {
+        "heading": "4. REST 요청에서 게이트웨이를 명시하는 이유",
+        "paragraphs": [
+          "Cloudflare 문서에 따르면 REST API 경로 /ai/run 및 /ai/v1/*에서 범위가 제한된 Run 토큰을 사용할 때 요청은 cf-aig-gateway-id 헤더로 게이트웨이를 지정해야 합니다. 헤더가 없으면 자동으로 default 게이트웨이에 연결되지 않고 거부됩니다. 제공자별 기존 엔드포인트는 cf-aig-authorization 헤더를 쓰고 REST API는 표준 Authorization 헤더를 쓴다는 차이도 [인증 문서](https://developers.cloudflare.com/ai-gateway/configuration/authentication/)에 나와 있습니다.",
+          "아래는 Java 백엔드에서 어떤 정보를 준비할지 보여 주는 설계 예시입니다. 실제 토큰을 코드에 적지 않고 환경의 비밀 저장소에서 읽는다고 가정합니다. 요청이 실패했을 때 토큰 자체를 로그에 남기지 말고, HTTP 상태·호출 서비스·게이트웨이 식별자·요청 상관 ID 정도로 원인을 분류하도록 설계합니다. 401이나 거부 응답을 무조건 모델 장애라고 처리하면 권한 설정 오류를 놓치기 쉽습니다."
+        ],
+        "code": "// 설계 예시: 실제 API 호출을 실행한 코드는 아님\nheaders.put(\"Authorization\", \"Bearer \" + secretToken);\nheaders.put(\"cf-aig-gateway-id\", gatewayId);\nheaders.put(\"Content-Type\", \"application/json\");",
+        "references": [
+          {
+            "title": "Cloudflare change announcement — REST authentication",
+            "url": "https://developers.cloudflare.com/changelog/post/2026-12-18-gateway-scoped-tokens/"
+          },
+          {
+            "title": "Authenticated Gateway — endpoints",
+            "url": "https://developers.cloudflare.com/ai-gateway/configuration/authentication/"
+          }
+        ]
+      },
+      {
+        "heading": "5. 계정 범위와 특정 게이트웨이 범위 비교",
+        "paragraphs": [
+          "계정 전체 AI Gateway 권한은 여러 게이트웨이를 한 토큰으로 다루기 편합니다. 하지만 서비스 A의 서버가 서비스 B의 로그나 저장된 제공자 키까지 접근할 필요는 없습니다. 선택한 게이트웨이 범위의 계정 토큰을 만들면 토큰이 명시된 게이트웨이에서만 지정 동작을 수행하도록 제한할 수 있습니다. [계정 토큰 문서](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)는 Specified AI Gateways 범위와 Run·Read·Write 접근 수준을 설명합니다.",
+          "선택 범위 토큰에도 제약이 있습니다. 공식 문서는 이런 토큰이 새 게이트웨이 생성, 계정 전체 분석, 결제 관리, /ai/run/proxy, 웹 검색에는 사용할 수 없다고 합니다. Secrets Store 권한도 별도입니다. 따라서 하나의 토큰을 모든 관리 작업에 재사용하기보다 작업별 요구 권한을 먼저 적어야 합니다. 동일한 표시 ID로 게이트웨이를 삭제하고 다시 만들어도 토큰이 자동으로 새 게이트웨이에 붙지 않는 이유는 내부 internal_id가 재사용되지 않기 때문입니다. 자원 이름이 같아도 보안상 동일 자원은 아닙니다."
+        ],
+        "references": [
+          {
+            "title": "Authenticated Gateway — access scope and deletion",
+            "url": "https://developers.cloudflare.com/ai-gateway/configuration/authentication/"
+          },
+          {
+            "title": "Account API tokens — scopes",
+            "url": "https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/"
+          }
+        ]
+      },
+      {
+        "heading": "6. Python·SQL·Java로 권한 경계를 실습하기",
+        "paragraphs": [
+          "Python 실습에서는 서비스명, 게이트웨이명, 필요한 동작을 입력한 권한 행렬을 만들어 보세요. 규칙은 Q&A 서버에 Run만 있고 이미지 서비스 게이트웨이의 권한이 없어야 한다는 식으로 검사합니다. 이어 “다른 게이트웨이로 요청”, “헤더 생략”, “Read로 추론 요청”, “Write로 추론 요청”을 각각 별도의 실패 테스트로 정의합니다. 실제 API를 호출하지 않아도 예상 허용·거부 결과를 표로 검토할 수 있습니다.",
+          "SQL 실습에서는 호출 로그를 service_name, gateway_id, action, status, happened_at 열로 저장한다고 가정해 보세요. 서비스별 거부 건수와 잘못 지정된 게이트웨이 호출을 집계하면 설정 오류를 찾는 데 도움이 됩니다. Java 실습에서는 게이트웨이 ID와 토큰을 설정 파일의 서로 다른 키로 읽고, 비밀 값이 예외 메시지에 섞이지 않도록 테스트합니다. AI가 권한 행렬 초안을 제안하도록 할 수는 있지만, 실제 운영의 허용 범위는 문서와 테스트 결과로 결정해야 합니다."
+        ]
+      },
+      {
+        "heading": "7. 배포 전 확인할 평가 기준과 한계",
+        "paragraphs": [
+          "이 기능을 평가할 때는 정상 요청의 성공만 보지 마세요. 범위 밖 게이트웨이가 실제로 거부되는지, Run만 가진 서비스가 로그를 읽지 못하는지, Read·Write 토큰이 추론을 대신 실행하지 못하는지, 게이트웨이 삭제 뒤 재생성된 자원에 이전 토큰이 붙지 않는지 확인해야 합니다. 토큰이 유출되었다면 해당 토큰을 폐기하고 영향 범위의 로그를 검토하는 운영 절차도 필요합니다.",
+          "교육용 평가 기준으로는 ① 서비스별 권한 행렬의 최소성, ② 요청 경로와 헤더의 정확성, ③ 허용·거부 테스트의 완전성, ④ 토큰 값을 남기지 않는 로그 설계, ⑤ 게이트웨이 수명 주기와 별도 애플리케이션 인증의 구분을 제안합니다. 이는 실습 계획이며 특정 계정에서 성능이나 보안 효과를 측정했다는 주장은 아닙니다. 권한을 잘게 나누는 목적은 서비스 기능을 유지하면서 사고가 닿을 수 있는 범위를 명확히 하는 것입니다."
+        ]
+      }
+    ]
+  },
+  {
     "slug": "2026-12-21-owned-site-crawl-backpressure",
     "date": "2026-12-21",
     "tag": "WEB CRAWLING · DATA ENGINEERING · CLOUD",
