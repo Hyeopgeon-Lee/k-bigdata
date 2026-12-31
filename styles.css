@@ -359,3 +359,72 @@ button, input { font: inherit; }
   .campus-film-player { border-radius:.75rem; }
   .campus-film-caption { text-align:left; }
 }
+
+/* Java pre-learning playlist */
+.java-prelearning-wrap { margin-block: 1.75rem 2.25rem; }
+.java-prelearning {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.14fr);
+  align-items: center;
+  gap: clamp(1rem, 3vw, 2.5rem);
+  padding: clamp(1rem, 2.5vw, 1.75rem);
+  border: 1px solid #dfe6f0;
+  border-radius: 1.4rem;
+  background: linear-gradient(116deg, #eff5ff 0%, #fff 76%);
+  color: #0b1830;
+  box-shadow: 0 12px 35px rgba(7, 26, 51, .06);
+}
+.java-prelearning-cover {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: .9rem;
+  box-shadow: 0 6px 20px rgba(7, 26, 51, .12);
+}
+.java-prelearning-body { min-width: 0; }
+.java-prelearning .java-prelearning-kicker {
+  margin: 0 0 .45rem;
+  font-weight: 750;
+  font-size: .83rem;
+  color: #24549a;
+  letter-spacing: .025em;
+}
+.java-prelearning h2 {
+  margin: 0 0 .7rem;
+  font-size: clamp(1.55rem, 3vw, 2.35rem);
+  line-height: 1.23;
+  color: #0b1830;
+}
+.java-prelearning-body > p:not(.java-prelearning-kicker) {
+  margin: 0 0 1.1rem;
+  color: #43536d;
+  font-size: 1rem;
+  line-height: 1.65;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.java-prelearning-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  min-height: 44px;
+  max-width: 100%;
+  padding: .7rem 1rem;
+  border-radius: .65rem;
+  background: #173e79;
+  color: #fff;
+  font-weight: 700;
+  font-size: .94rem;
+  text-decoration: none;
+  line-height: 1.4;
+}
+.java-prelearning-action:hover { background: #0d2a5b; color: #fff; }
+.java-prelearning-action:focus-visible {
+  outline: 3px solid #3766ba;
+  outline-offset: 3px;
+}
+@media (max-width: 680px) {
+  .java-prelearning { grid-template-columns: minmax(0, 1fr); }
+  .java-prelearning-action { width: 100%; }
+}
