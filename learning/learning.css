@@ -26,3 +26,5 @@
 /* Fixed header must not hide the breadcrumb on narrow screens. */
 .learning-hero{padding-top:calc(5rem + clamp(.9rem,2vw,1.5rem))}
 @media(max-width:680px){.learning-hero{padding-top:calc(4.4rem + 1rem)}}
+
+@media(min-width:1000px){#first-semester .course-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
