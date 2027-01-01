@@ -45,6 +45,7 @@ STATIC_PAGES = (
     ("backend-software/", "backend-software/index.html"),
     ("seoul-it-college/", "seoul-it-college/index.html"),
     ("career-portfolio/", "career-portfolio/index.html"),
+    ("learning/", "learning/index.html"),
     ("employment/", "employment/index.html"),
     ("projects/", "projects/index.html"),
     ("activities/", "activities/index.html"),

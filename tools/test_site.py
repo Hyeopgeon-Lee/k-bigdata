@@ -38,6 +38,24 @@ class SiteTests(unittest.TestCase):
         for url in cls.urls:
             path=url.removeprefix(HOST+'/');file=OUT/(path+'index.html' if not Path(path).suffix else path)
             text=file.read_text(encoding='utf-8');cls.pages.append((url,file,text,Page(text)))
+    def test_learning_hub_curriculum_and_links(self):
+        self.assertIn(HOST+'/learning/', self.urls)
+        text=(OUT/'learning/index.html').read_text(encoding='utf-8')
+        page=Page(text)
+        links=[a for tag,a in page.tags if tag=='a' and 'youtube.com/playlist?list=' in a.get('href','')]
+        self.assertEqual([a['href'].split('list=')[1] for a in links],
+            ['PLPdRiUG-vSXM','PLVJxkIAj7RL8','PLJF6mCuyulf4','PLTwteZH-3ioI'])
+        self.assertTrue(all(a.get('target')=='_blank' and 'noopener' in a.get('rel','') for a in links))
+        self.assertEqual(text.count('class="course-card"'),4)
+        self.assertEqual(re.findall(r'<span>(\d+)강</span>',text),['20','20','20','15'])
+        self.assertIn('75</strong>강',text)
+        self.assertEqual(page.find('meta','property','og:image')[0]['content'],HOST+'/assets/promo/og-learning.png')
+        self.assertEqual(len([a for t,a in page.tags if t=='img' and a.get('src','').startswith('/assets/promo/learning/')]),4)
+        for path in ('index.html','admission/2027/index.html'):
+            source=(OUT/path).read_text(encoding='utf-8')
+            self.assertIn('4개 과정 75강',source)
+            self.assertRegex(source,r'class="java-prelearning-action" href="/learning/"')
+
     def test_admissions_and_date_generated_seo(self):
         data=load_admissions()
         cases=[('2026-10-02T00:00:00+09:00','수시2차','upcoming'),('2026-11-11T00:00:00+09:00','수시2차','open'),('2026-11-28T00:00:00+09:00','정시모집','upcoming'),('2027-01-04T00:00:00+09:00','정시모집','open'),('2027-01-23T00:00:00+09:00','정규모집 종료','closed')]
