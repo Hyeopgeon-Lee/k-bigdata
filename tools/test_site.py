@@ -44,16 +44,16 @@ class SiteTests(unittest.TestCase):
         page=Page(text)
         links=[a for tag,a in page.tags if tag=='a' and 'youtube.com/playlist?list=' in a.get('href','')]
         self.assertEqual([a['href'].split('list=')[1] for a in links],
-            ['PLPdRiUG-vSXM','PLVJxkIAj7RL8','PLJF6mCuyulf4','PLTwteZH-3ioI'])
+            ['PLPdRiUG-vSXM','PLVJxkIAj7RL8','PLBO9XdyJ02Cw','PLJF6mCuyulf4','PLTwteZH-3ioI'])
         self.assertTrue(all(a.get('target')=='_blank' and 'noopener' in a.get('rel','') for a in links))
-        self.assertEqual(text.count('class="course-card"'),4)
-        self.assertEqual(re.findall(r'<span>(\d+)강</span>',text),['20','20','20','15'])
-        self.assertIn('75</strong>강',text)
+        self.assertEqual(text.count('class="course-card"'),5)
+        self.assertEqual(re.findall(r'<span>(\d+)강</span>',text),['20','20','20','20','15'])
+        self.assertIn('95</strong>강',text)
         self.assertEqual(page.find('meta','property','og:image')[0]['content'],HOST+'/assets/promo/og-learning.png')
-        self.assertEqual(len([a for t,a in page.tags if t=='img' and a.get('src','').startswith('/assets/promo/learning/')]),4)
+        self.assertEqual(len([a for t,a in page.tags if t=='img' and a.get('src','').startswith('/assets/promo/learning/')]),5)
         for path in ('index.html','admission/2027/index.html'):
             source=(OUT/path).read_text(encoding='utf-8')
-            self.assertIn('4개 과정 75강',source)
+            self.assertIn('5개 과정 95강',source)
             self.assertRegex(source,r'class="java-prelearning-action" href="/learning/"')
 
     def test_admissions_and_date_generated_seo(self):
