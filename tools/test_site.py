@@ -44,16 +44,25 @@ class SiteTests(unittest.TestCase):
         page=Page(text)
         links=[a for tag,a in page.tags if tag=='a' and 'youtube.com/playlist?list=' in a.get('href','')]
         self.assertEqual([a['href'].split('list=')[1] for a in links],
-            ['PLPdRiUG-vSXM','PLVJxkIAj7RL8','PLBO9XdyJ02Cw','PLJF6mCuyulf4','PLTwteZH-3ioI'])
+            ['PLPdRiUG-vSXM', 'PLVJxkIAj7RL8', 'PLXjV56dFUfp8', 'PLBO9XdyJ02Cw', 'PLL306DLS6La8', 'PLJF6mCuyulf4', 'PLTwteZH-3ioI'])
         self.assertTrue(all(a.get('target')=='_blank' and 'noopener' in a.get('rel','') for a in links))
-        self.assertEqual(text.count('class="course-card"'),5)
-        self.assertEqual(re.findall(r'<span>(\d+)강</span>',text),['20','20','20','20','15'])
-        self.assertIn('95</strong>강',text)
+        self.assertEqual(text.count('class="course-card"'),7)
+        self.assertEqual(re.findall(r'<span>(\d+)강</span>',text),['20','20','20','20','20','20','15'])
+        self.assertIn('135</strong>강',text)
+        self.assertIn('7</strong>개 과정',text)
+        structured=json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',text,re.S).group(1))['mainEntity']
+        self.assertEqual(structured['numberOfItems'],7)
+        self.assertEqual([item['position'] for item in structured['itemListElement']],list(range(1,8)))
+        self.assertEqual([item['url'] for item in structured['itemListElement']],[a['href'] for a in links])
+        self.assertEqual([item['name'] for item in structured['itemListElement']],
+            ['컴퓨터와 코딩 첫걸음 20강','처음 배우는 자바(Java) 20강','처음 배우는 C언어 20강',
+             'C언어 코드 실행 따라잡기 20강','처음 배우는 자료구조 20강','처음 배우는 SQL 20강','리눅스·VMware 첫걸음 15강'])
+        self.assertEqual([item['name'] for item in structured['itemListElement']],re.findall(r'<h3 id="course-[^"]+">([^<]+)</h3>',text))
         self.assertEqual(page.find('meta','property','og:image')[0]['content'],HOST+'/assets/promo/og-learning.png')
-        self.assertEqual(len([a for t,a in page.tags if t=='img' and a.get('src','').startswith('/assets/promo/learning/')]),5)
+        self.assertEqual(len([a for t,a in page.tags if t=='img' and a.get('src','').startswith('/assets/promo/learning/')]),7)
         for path in ('index.html','admission/2027/index.html'):
             source=(OUT/path).read_text(encoding='utf-8')
-            self.assertIn('5개 과정 95강',source)
+            self.assertIn('7개 과정 135강',source)
             self.assertRegex(source,r'class="java-prelearning-action" href="/learning/"')
 
     def test_admissions_and_date_generated_seo(self):
